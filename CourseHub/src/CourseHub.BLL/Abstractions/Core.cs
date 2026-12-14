@@ -1,0 +1,68 @@
+using CourseHub.BLL.DTOs.Catalog;
+using CourseHub.BLL.DTOs.Auth;
+using CourseHub.BLL.DTOs.Common;
+using CourseHub.BLL.DTOs.Resources;
+using CourseHub.BLL.Results;
+using CourseHub.Domain.Entities;
+using CourseHub.Domain.Enums;
+
+namespace CourseHub.BLL.Abstractions;
+
+public interface ICurrentUser
+{
+    string? UserId { get; }
+    string? Role { get; }
+    bool IsAuthenticated { get; }
+    bool IsAdmin { get; }
+}
+
+public interface IFileStorage
+{
+    Task<string> SaveAsync(Stream content, string relativeName, CancellationToken ct);
+    Task<Stream> OpenReadAsync(string relativePath, CancellationToken ct);
+    Task<bool> ExistsAsync(string relativePath, CancellationToken ct);
+    Task DeleteAsync(string relativePath, CancellationToken ct);
+}
+
+public interface ITokenService
+{
+    string CreateAccessToken(ApplicationUser user, string role, out DateTime expiresAtUtc);
+    (string Raw, string Hash) CreateRefreshToken();
+    string Hash(string raw);
+}
+
+public interface IAuthService
+{
+    Task<Result<UserDto>> RegisterAsync(RegisterRequest request, CancellationToken ct);
+    Task<Result<AuthSession>> LoginAsync(LoginRequest request, string? ip, CancellationToken ct);
+    Task<Result<AuthSession>> RefreshAsync(string? rawToken, CancellationToken ct);
+    Task<Result> LogoutAsync(string userId, CancellationToken ct);
+    Task<Result<UserDto>> MeAsync(string userId, CancellationToken ct);
+}
+
+public interface ISpecializationService
+{
+    Task<Result<IReadOnlyList<SpecializationDto>>> ListAsync(bool includeInactive, CancellationToken ct);
+    Task<Result<SpecializationDto>> CreateAsync(SpecializationRequest request, CancellationToken ct);
+    Task<Result<SpecializationDto>> UpdateAsync(int id, SpecializationRequest request, CancellationToken ct);
+    Task<Result> DeleteAsync(int id, CancellationToken ct);
+}
+
+public interface ISubjectService
+{
+    Task<Result<IReadOnlyList<SubjectDto>>> ListAsync(byte? level, byte? semester, int? specializationId, bool includeInactive, CancellationToken ct);
+    Task<Result<SubjectDto>> GetAsync(int id, bool isAdmin, CancellationToken ct);
+    Task<Result<SubjectDto>> CreateAsync(SubjectRequest request, CancellationToken ct);
+    Task<Result<SubjectDto>> UpdateAsync(int id, SubjectRequest request, CancellationToken ct);
+    Task<Result<SubjectDeleteOutcome>> DeleteAsync(int id, CancellationToken ct);
+}
+
+public interface IResourceService
+{
+    Task<Result<PagedResult<ResourceDto>>> ListBySubjectAsync(int subjectId, string? order, int page, int pageSize, bool isAdmin, CancellationToken ct);
+    Task<Result<PagedResult<ResourceDto>>> SearchAsync(string? query, string? order, int? subjectId, ResourceCategory? category, int page, int pageSize, bool isAdmin, CancellationToken ct);
+    Task<Result<ResourceDto>> GetAsync(int id, bool isAdmin, CancellationToken ct);
+    Task<Result<ResourceDto>> UploadAsync(ResourceUpload request, CancellationToken ct);
+    Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct);
+    Task<Result> DeleteAsync(int id, CancellationToken ct);
+}

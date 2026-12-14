@@ -1,0 +1,53 @@
+using CourseHub.Domain.Entities;
+using CourseHub.Domain.Enums;
+using CourseHub.BLL.DTOs.Common;
+
+namespace CourseHub.BLL.Abstractions.Repositories;
+
+public interface IRepository<T> where T : class
+{
+    Task<T?> GetByIdAsync(int id, CancellationToken ct);
+    Task AddAsync(T entity, CancellationToken ct);
+    void Update(T entity);
+    void Remove(T entity);
+}
+
+public sealed record SubjectFilter(byte? Level = null, byte? Semester = null, int? SpecializationId = null, bool IncludeInactive = false);
+public sealed record ResourceSearchCriteria(string? Query, int? SubjectId, ResourceCategory? Category, SortOrder Order, int Page, int PageSize, bool IncludeInactiveSubjects = false);
+
+public interface ISpecializationRepository : IRepository<Specialization>
+{
+    Task<IReadOnlyList<Specialization>> ListAsync(bool includeInactive, CancellationToken ct);
+    Task<bool> CodeExistsAsync(string code, int? excludeId, CancellationToken ct);
+    Task<bool> IsActiveAsync(int id, CancellationToken ct);
+    Task<bool> IsInUseAsync(int id, CancellationToken ct);
+}
+public interface ISubjectRepository : IRepository<Subject>
+{
+    Task<Subject?> GetWithSpecializationsAsync(int id, bool track, CancellationToken ct);
+    Task<IReadOnlyList<Subject>> ListAsync(SubjectFilter filter, CancellationToken ct);
+    Task<bool> CodeExistsAsync(string code, int? excludeId, CancellationToken ct);
+    Task<bool> HasResourcesAsync(int id, CancellationToken ct);
+}
+public interface IResourceRepository : IRepository<Resource>
+{
+    Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct);
+    Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria criteria, CancellationToken ct);
+    Task<bool> HashExistsAsync(int subjectId, string hash, CancellationToken ct);
+}
+public interface IUserRepository
+{
+    Task<bool> StudentCodeExistsAsync(string code, CancellationToken ct);
+    Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct);
+    Task<ApplicationUser?> FindByRefreshTokenHashAsync(string hash, CancellationToken ct);
+}
+public interface IUnitOfWork
+{
+    ISpecializationRepository Specializations { get; }
+    ISubjectRepository Subjects { get; }
+    IResourceRepository Resources { get; }
+    IUserRepository Users { get; }
+    Task<int> SaveChangesAsync(CancellationToken ct);
+}
+
+
