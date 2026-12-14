@@ -1,0 +1,90 @@
+using CourseHub.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Metadata.Builders;
+
+namespace CourseHub.DAL.Configurations;
+
+public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<ApplicationUser>
+{
+    public void Configure(EntityTypeBuilder<ApplicationUser> b)
+    {
+        b.Property(x => x.FullName).HasMaxLength(150).IsRequired();
+        b.Property(x => x.StudentCode).HasMaxLength(50);
+        b.Property(x => x.CreatedAt).HasColumnType("datetime2");
+        b.Property(x => x.IsActive).HasDefaultValue(true);
+        b.HasIndex(x => x.StudentCode).IsUnique().HasFilter("[StudentCode] IS NOT NULL");
+        b.HasOne(x => x.Specialization).WithMany(x => x.Users).HasForeignKey(x => x.SpecializationId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class SpecializationConfiguration : IEntityTypeConfiguration<Specialization>
+{
+    public void Configure(EntityTypeBuilder<Specialization> b)
+    {
+        b.ToTable("Specializations");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Name).HasMaxLength(150).IsRequired();
+        b.Property(x => x.Code).HasMaxLength(20).IsRequired();
+        b.Property(x => x.Description).HasMaxLength(1000);
+        b.Property(x => x.IsActive).HasDefaultValue(true);
+        b.HasIndex(x => x.Code).IsUnique();
+    }
+}
+
+public sealed class SubjectConfiguration : IEntityTypeConfiguration<Subject>
+{
+    public void Configure(EntityTypeBuilder<Subject> b)
+    {
+        b.ToTable("Subjects");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Name).HasMaxLength(150).IsRequired();
+        b.Property(x => x.Code).HasMaxLength(50).IsRequired();
+        b.Property(x => x.Description).HasMaxLength(1000);
+        b.Property(x => x.IsActive).HasDefaultValue(true);
+        b.HasIndex(x => x.Code).IsUnique();
+    }
+}
+
+public sealed class SubjectSpecializationConfiguration : IEntityTypeConfiguration<SubjectSpecialization>
+{
+    public void Configure(EntityTypeBuilder<SubjectSpecialization> b)
+    {
+        b.ToTable("SubjectSpecializations", t =>
+        {
+            t.HasCheckConstraint("CK_SubjectSpecializations_Level", "[AcademicYear] BETWEEN 1 AND 4");
+            t.HasCheckConstraint("CK_SubjectSpecializations_Semester", "[Semester] BETWEEN 1 AND 2");
+        });
+        b.HasKey(x => new { x.SubjectId, x.SpecializationId });
+        b.Property(x => x.Level).HasColumnName("AcademicYear").HasColumnType("tinyint");
+        b.Property(x => x.Semester).HasColumnType("tinyint");
+        b.HasIndex(x => new { x.SpecializationId, x.Level, x.Semester });
+        b.HasOne(x => x.Subject).WithMany(x => x.SubjectSpecializations).HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Specialization).WithMany(x => x.SubjectSpecializations).HasForeignKey(x => x.SpecializationId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
+{
+    public void Configure(EntityTypeBuilder<Resource> b)
+    {
+        b.ToTable("Resources", t => t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam')"));
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Title).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Description).HasMaxLength(1000);
+        b.Property(x => x.Category).HasConversion<string>().HasMaxLength(30).IsRequired();
+        b.Property(x => x.OriginalFileName).HasMaxLength(255).IsRequired();
+        b.Property(x => x.StoredFileName).HasMaxLength(255).IsRequired();
+        b.Property(x => x.ContentType).HasMaxLength(100).IsRequired();
+        b.Property(x => x.ContentHash).HasColumnType("char(64)").IsRequired();
+        b.Property(x => x.UploadedAt).HasColumnType("datetime2");
+        b.HasIndex(x => x.StoredFileName).IsUnique();
+        b.HasIndex(x => new { x.SubjectId, x.ContentHash }).IsUnique();
+        b.HasIndex(x => new { x.SubjectId, x.UploadedAt, x.Id }).IsDescending(false, true, true);
+        b.HasIndex(x => new { x.UploadedAt, x.Id }).IsDescending(true, true);
+        b.HasIndex(x => x.UploadedById);
+        b.HasOne(x => x.Subject).WithMany(x => x.Resources).HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.UploadedBy).WithMany(x => x.UploadedResources).HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+

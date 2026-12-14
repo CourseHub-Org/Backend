@@ -1,0 +1,94 @@
+using CourseHub.BLL.Abstractions.Repositories;
+using CourseHub.BLL.DTOs.Common;
+using CourseHub.Domain.Entities;
+using CourseHub.Domain.Enums;
+using Microsoft.EntityFrameworkCore;
+
+namespace CourseHub.DAL.Repositories;
+
+public class Repository<T>(AppDbContext db) : IRepository<T> where T : class
+{
+    protected readonly AppDbContext Db = db;
+    protected DbSet<T> Set => Db.Set<T>();
+    public async Task<T?> GetByIdAsync(int id, CancellationToken ct) => await Set.FindAsync([id], ct);
+    public async Task AddAsync(T entity, CancellationToken ct) => await Set.AddAsync(entity, ct);
+    public void Update(T entity) => Set.Update(entity);
+    public void Remove(T entity) => Set.Remove(entity);
+}
+
+public sealed class SpecializationRepository(AppDbContext db) : Repository<Specialization>(db), ISpecializationRepository
+{
+    public async Task<IReadOnlyList<Specialization>> ListAsync(bool includeInactive, CancellationToken ct) =>
+        await Db.Specializations.AsNoTracking().Where(x => includeInactive || x.IsActive).OrderBy(x => x.Name).ToListAsync(ct);
+    public Task<bool> CodeExistsAsync(string code, int? excludeId, CancellationToken ct) =>
+        Db.Specializations.AnyAsync(x => x.Code == code && (!excludeId.HasValue || x.Id != excludeId), ct);
+    public Task<bool> IsActiveAsync(int id, CancellationToken ct) => Db.Specializations.AnyAsync(x => x.Id == id && x.IsActive, ct);
+    public Task<bool> IsInUseAsync(int id, CancellationToken ct) =>
+        Db.Users.AnyAsync(x => x.SpecializationId == id, ct).ContinueWith(async usersTask => usersTask.Result || await Db.SubjectSpecializations.AnyAsync(x => x.SpecializationId == id, ct), ct).Unwrap();
+}
+
+public sealed class SubjectRepository(AppDbContext db) : Repository<Subject>(db), ISubjectRepository
+{
+    public async Task<Subject?> GetWithSpecializationsAsync(int id, bool track, CancellationToken ct)
+    {
+        var query = Db.Subjects.Include(x => x.SubjectSpecializations).ThenInclude(x => x.Specialization).AsQueryable();
+        if (!track) query = query.AsNoTracking();
+        return await query.FirstOrDefaultAsync(x => x.Id == id, ct);
+    }
+    public async Task<IReadOnlyList<Subject>> ListAsync(SubjectFilter filter, CancellationToken ct)
+    {
+        var query = Db.Subjects.AsNoTracking().Include(x => x.SubjectSpecializations).ThenInclude(x => x.Specialization).AsQueryable();
+        if (!filter.IncludeInactive) query = query.Where(x => x.IsActive);
+        if (filter.Level.HasValue || filter.Semester.HasValue || filter.SpecializationId.HasValue)
+            query = query.Where(s => s.SubjectSpecializations.Any(link =>
+                (!filter.Level.HasValue || link.Level == filter.Level) &&
+                (!filter.Semester.HasValue || link.Semester == filter.Semester) &&
+                (!filter.SpecializationId.HasValue || link.SpecializationId == filter.SpecializationId)));
+        return await query.OrderBy(x => x.Code).ToListAsync(ct);
+    }
+    public Task<bool> CodeExistsAsync(string code, int? excludeId, CancellationToken ct) =>
+        Db.Subjects.AnyAsync(x => x.Code == code && (!excludeId.HasValue || x.Id != excludeId), ct);
+    public Task<bool> HasResourcesAsync(int id, CancellationToken ct) => Db.Resources.AnyAsync(x => x.SubjectId == id, ct);
+}
+
+public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(db), IResourceRepository
+{
+    public Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct) =>
+        Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).FirstOrDefaultAsync(x => x.Id == id, ct);
+    public async Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria c, CancellationToken ct)
+    {
+        var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).AsQueryable();
+        if (!c.IncludeInactiveSubjects) query = query.Where(x => x.Subject.IsActive);
+        if (c.SubjectId.HasValue) query = query.Where(x => x.SubjectId == c.SubjectId.Value);
+        if (c.Category.HasValue) query = query.Where(x => x.Category == c.Category.Value);
+        if (!string.IsNullOrWhiteSpace(c.Query))
+        {
+            var escaped = c.Query.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");
+            query = query.Where(x => EF.Functions.Like(x.Title, $"%{escaped}%", "\\"));
+        }
+        var count = await query.CountAsync(ct);
+        query = c.Order == SortOrder.Desc
+            ? query.OrderByDescending(x => x.UploadedAt).ThenByDescending(x => x.Id)
+            : query.OrderBy(x => x.UploadedAt).ThenBy(x => x.Id);
+        var items = await query.Skip((c.Page - 1) * c.PageSize).Take(c.PageSize).ToListAsync(ct);
+        return new PagedResult<Resource>(items, c.Page, c.PageSize, count, (int)Math.Ceiling(count / (double)c.PageSize), count == 0 && !string.IsNullOrWhiteSpace(c.Query) ? "No resources match your search." : null);
+    }
+    public Task<bool> HashExistsAsync(int subjectId, string hash, CancellationToken ct) =>
+        Db.Resources.AnyAsync(x => x.SubjectId == subjectId && x.ContentHash == hash, ct);
+}
+
+public sealed class UserRepository(AppDbContext db) : IUserRepository
+{
+    private readonly AppDbContext Db = db;
+    public Task<bool> StudentCodeExistsAsync(string code, CancellationToken ct) => Db.Users.AnyAsync(x => x.StudentCode == code, ct);
+    public Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct) => Db.Users.AsNoTracking().Include(x => x.Specialization).FirstOrDefaultAsync(x => x.Id == userId, ct);
+    public Task<ApplicationUser?> FindByRefreshTokenHashAsync(string hash, CancellationToken ct) =>
+        (from token in Db.Set<Microsoft.AspNetCore.Identity.IdentityUserToken<string>>().AsNoTracking()
+         join user in Db.Users on token.UserId equals user.Id
+         where token.LoginProvider == "CourseHub" && token.Name == "refreshToken" && token.Value != null &&
+               (token.Value.StartsWith(hash + "|") || token.Value.Contains("|" + hash + "|"))
+         select user).FirstOrDefaultAsync(ct);
+}
+
+
+
