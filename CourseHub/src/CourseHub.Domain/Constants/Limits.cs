@@ -1,0 +1,14 @@
+namespace CourseHub.Domain.Constants;
+
+public static class Roles
+{
+    public const string Student = "Student";
+    public const string Admin = "Admin";
+}
+
+public static class Limits
+{
+    public const int StudentCodeLength = 8;
+    public const long MaxFileSizeBytes = 20 * 1024 * 1024;
+    public const int MaxPageSize = 50;
+}

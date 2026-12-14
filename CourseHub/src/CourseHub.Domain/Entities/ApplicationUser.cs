@@ -1,0 +1,17 @@
+using Microsoft.AspNetCore.Identity;
+
+namespace CourseHub.Domain.Entities;
+
+public sealed class ApplicationUser : IdentityUser
+{
+    public string FullName { get; set; } = string.Empty;
+    public string? StudentCode { get; set; }
+    public short? EnrollmentYear { get; set; }
+    public int? SpecializationId { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime CreatedAt { get; set; }
+    public Specialization? Specialization { get; set; }
+    public ICollection<Resource> UploadedResources { get; set; } = new List<Resource>();
+}
+
+
