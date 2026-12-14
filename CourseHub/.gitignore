@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+.vs/
+*.user
+*.suo
+appsettings.Production.json
+appsettings.Local.json
+storage/
+logs/
+publish/
+artifacts/
