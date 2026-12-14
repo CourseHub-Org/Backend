@@ -1,0 +1,18 @@
+@baseUrl = https://localhost:7000
+
+### Public specializations
+GET {{baseUrl}}/api/specializations
+Accept: application/json
+
+### Public subjects
+GET {{baseUrl}}/api/subjects
+Accept: application/json
+
+### Search resources (requires Bearer token)
+GET {{baseUrl}}/api/resources/search?query=&order=desc&page=1&pageSize=20
+Authorization: Bearer {{accessToken}}
+Accept: application/json
+
+### Liveness
+GET {{baseUrl}}/health
+Accept: application/json

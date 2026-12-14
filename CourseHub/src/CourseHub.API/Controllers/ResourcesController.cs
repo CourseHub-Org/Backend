@@ -1,0 +1,57 @@
+using CourseHub.BLL.Abstractions;
+using CourseHub.BLL.DTOs.Resources;
+using CourseHub.Common;
+using CourseHub.Domain.Enums;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
+
+namespace CourseHub.Controllers;
+
+[Route("api/resources")]
+public sealed class ResourcesController(IResourceService service) : ApiControllerBase
+{
+    [Authorize, HttpGet("subject/{subjectId:int}")]
+    public async Task<IActionResult> BySubject(int subjectId, [FromQuery] string? order = "desc", [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
+        Handle(await service.ListBySubjectAsync(subjectId, order, page, pageSize, User.IsInRole(Domain.Constants.Roles.Admin), ct), rows => Envelope(rows));
+
+    [Authorize, HttpGet("search")]
+    public async Task<IActionResult> Search([FromQuery] string? query, [FromQuery] string? order = "desc", [FromQuery] int? subjectId = null, [FromQuery] ResourceCategory? category = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
+        Handle(await service.SearchAsync(query, order, subjectId, category, page, pageSize, User.IsInRole(Domain.Constants.Roles.Admin), ct), rows => Envelope(rows));
+
+    [Authorize, HttpGet("{id:int}")]
+    public async Task<IActionResult> Get(int id, CancellationToken ct) =>
+        Handle(await service.GetAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), dto => Envelope(dto));
+
+    [Authorize(Policy = "StudentOnly"), EnableRateLimiting("upload"), HttpPost, RequestSizeLimit(21 * 1024 * 1024), Consumes("multipart/form-data")]
+    public async Task<IActionResult> Upload([FromForm] UploadForm form, CancellationToken ct)
+    {
+        var file = form.File;
+        await using var stream = file?.OpenReadStream() ?? Stream.Null;
+        var request = new ResourceUpload(form.Title, form.Description, form.Category, form.AcademicYear, form.SubjectId,
+            stream, file?.FileName ?? string.Empty, file?.ContentType ?? string.Empty, file?.Length ?? 0);
+        return Handle(await service.UploadAsync(request, ct), dto => Envelope(dto, StatusCodes.Status201Created));
+    }
+
+    [Authorize, HttpGet("{id:int}/download")]
+    public async Task<IActionResult> Download(int id, [FromQuery] bool inline = false, CancellationToken ct = default) =>
+        Handle(await service.DownloadAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), download =>
+        {
+            if (inline) Response.Headers.ContentDisposition = $"inline; filename*=UTF-8''{Uri.EscapeDataString(download.FileName)}";
+            return File(download.Content, download.ContentType, inline ? null : download.FileName, enableRangeProcessing: true);
+        });
+
+    [Authorize(Policy = "AdminOnly"), HttpDelete("{id:int}")]
+    public async Task<IActionResult> Delete(int id, CancellationToken ct) => Handle(await service.DeleteAsync(id, ct));
+
+    public sealed class UploadForm
+    {
+        public string Title { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public ResourceCategory Category { get; set; }
+        public short? AcademicYear { get; set; }
+        public int SubjectId { get; set; }
+        public IFormFile? File { get; set; }
+    }
+}
+
