@@ -1,0 +1,462 @@
+openapi: 3.0.3
+info:
+  title: CourseHub API
+  version: 1.0.0
+  description: |
+    REST API for CourseHub. Import this file into Apidog to explore endpoints,
+    schemas, authentication, examples and response codes.
+servers:
+  - url: https://localhost:7240
+    description: Local HTTPS (Development)
+  - url: http://localhost:5236
+    description: Local HTTP (Development)
+tags:
+  - name: Health
+  - name: Authentication
+  - name: Specializations
+  - name: Subjects
+  - name: Resources
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Liveness check
+      security: []
+      responses:
+        '200':
+          description: API process is running
+          content:
+            application/json:
+              schema: { type: object, properties: { status: { type: string, example: ok } } }
+  /health/ready:
+    get:
+      tags: [Health]
+      summary: Readiness check
+      description: Checks database connectivity and writable file storage.
+      security: []
+      responses:
+        '200': { description: Dependencies are ready }
+        '503': { description: Database or storage is unavailable }
+  /api/auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a student
+      description: Public. New accounts are assigned the Student role. StudentCode is exactly 8 digits; password needs at least 8 characters including uppercase, lowercase and a digit.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+            example: { fullName: Ada Lovelace, email: ada@example.com, password: CourseHub8, studentCode: '12345678', enrollmentYear: 2024, specializationId: 1 }
+      responses:
+        '201': { description: Account created, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseUser' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Sign in
+      description: Public. Returns a short-lived access token in JSON and sets the refresh token as an HttpOnly cookie. Send credentials so the browser stores the cookie.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+            example: { email: ada@example.com, password: CourseHub8 }
+      responses:
+        '200':
+          description: Signed in; refreshToken cookie is set
+          headers:
+            Set-Cookie: { description: HttpOnly refreshToken cookie scoped to /api/auth }
+          content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseAuth' } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Refresh access token
+      description: Public route using the refreshToken HttpOnly cookie. The refresh token is rotated; browser credentials are required.
+      security: []
+      responses:
+        '200': { description: New access token and rotated cookie, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseAuth' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/auth/logout:
+    post:
+      tags: [Authentication]
+      summary: Sign out
+      description: Requires a valid access token. Revokes the current refresh session and clears its cookie.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Signed out }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/me:
+    get:
+      tags: [Authentication]
+      summary: Get current user
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Current user, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseUser' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/specializations:
+    get:
+      tags: [Specializations]
+      summary: List specializations
+      description: Public. includeInactive=true returns inactive entries only to Admin; otherwise inactive entries are omitted.
+      security: []
+      parameters: [{ name: includeInactive, in: query, schema: { type: boolean, default: false } }]
+      responses:
+        '200': { description: Specialization list, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseSpecializations' } } } }
+    post:
+      tags: [Specializations]
+      summary: Create specialization (Admin)
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SpecializationRequest' } } } }
+      responses:
+        '201': { description: Created }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/specializations/{id}:
+    put:
+      tags: [Specializations]
+      summary: Update specialization (Admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SpecializationRequest' } } } }
+      responses:
+        '200': { description: Updated }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Specializations]
+      summary: Delete specialization (Admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Deleted }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/subjects:
+    get:
+      tags: [Subjects]
+      summary: List and filter subjects
+      description: Public. Filters can be combined. includeInactive is effective for Admin only.
+      security: []
+      parameters:
+        - { name: level, in: query, schema: { type: integer, minimum: 1, maximum: 4 } }
+        - { name: semester, in: query, schema: { type: integer, minimum: 1, maximum: 2 } }
+        - { name: specializationId, in: query, schema: { type: integer } }
+        - { name: includeInactive, in: query, schema: { type: boolean, default: false } }
+      responses:
+        '200': { description: Subject list, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseSubjects' } } } }
+    post:
+      tags: [Subjects]
+      summary: Create subject (Admin)
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SubjectRequest' } } } }
+      responses:
+        '201': { description: Created }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/subjects/{id}:
+    get:
+      tags: [Subjects]
+      summary: Get subject
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Subject details }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Subjects]
+      summary: Update subject (Admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SubjectRequest' } } } }
+      responses:
+        '200': { description: Updated }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Subjects]
+      summary: Delete subject (Admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Deleted or deactivated; see outcome field }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/resources/subject/{subjectId}:
+    get:
+      tags: [Resources]
+      summary: List resources for a subject
+      description: Requires authentication. Results are paginated; pageSize is capped at 50.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: subjectId, in: path, required: true, schema: { type: integer } }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200': { description: Paged resources, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResourcesPage' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/resources/search:
+    get:
+      tags: [Resources]
+      summary: Search resources
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: query, in: query, schema: { type: string }, description: Search text }
+        - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
+        - { name: subjectId, in: query, schema: { type: integer } }
+        - { name: category, in: query, schema: { type: string, enum: [LectureNotes, Summary, PreviousExam] } }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200': { description: Paged matching resources, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResourcesPage' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/resources:
+    post:
+      tags: [Resources]
+      summary: Upload a PDF resource (Student)
+      description: Multipart upload, maximum PDF size 20 MiB. Student uploads are rate limited. Category is LectureNotes, Summary or PreviousExam.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [title, category, subjectId, file]
+              properties:
+                title: { type: string, maxLength: 200 }
+                description: { type: string, nullable: true }
+                category: { type: string, enum: [LectureNotes, Summary, PreviousExam] }
+                academicYear: { type: integer, nullable: true }
+                subjectId: { type: integer }
+                file: { type: string, format: binary }
+      responses:
+        '201': { description: Resource created, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResource' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { description: File too large, content: { application/json: { schema: { $ref: '#/components/schemas/ApiErrorResponse' } } } }
+        '415': { description: Unsupported file type, content: { application/json: { schema: { $ref: '#/components/schemas/ApiErrorResponse' } } } }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/resources/{id}:
+    get:
+      tags: [Resources]
+      summary: Get resource metadata
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Resource metadata, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResource' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Resources]
+      summary: Delete resource (Admin)
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200': { description: Deleted }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/resources/{id}/download:
+    get:
+      tags: [Resources]
+      summary: Download or preview a resource PDF
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/Id' }
+        - { name: inline, in: query, schema: { type: boolean, default: false }, description: 'false downloads as attachment; true requests inline display' }
+      responses:
+        '200': { description: PDF binary; supports byte ranges, content type application/pdf, content: { application/pdf: { schema: { type: string, format: binary } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+  responses:
+    ValidationError:
+      description: Request validation failed
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiErrorResponse' } } }
+    Unauthorized:
+      description: Missing, expired or invalid access token/session
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiErrorResponse' } } }
+    Forbidden:
+      description: Authenticated user lacks the required role
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiErrorResponse' } } }
+    NotFound:
+      description: Requested record was not found
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiErrorResponse' } } }
+    Conflict:
+      description: Duplicate or conflicting data
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiErrorResponse' } } }
+    RateLimited:
+      description: Rate limit exceeded
+      content: { application/json: { schema: { $ref: '#/components/schemas/ApiErrorResponse' } } }
+  schemas:
+    ApiErrorResponse:
+      type: object
+      properties:
+        success: { type: boolean, example: false }
+        data: { nullable: true }
+        error:
+          type: object
+          properties:
+            code: { type: string, example: validation_failed }
+            message: { type: string }
+            details: { type: object, additionalProperties: { type: array, items: { type: string } }, nullable: true }
+        traceId: { type: string }
+    RegisterRequest:
+      type: object
+      required: [fullName, email, password, studentCode, enrollmentYear, specializationId]
+      properties:
+        fullName: { type: string, minLength: 3, maxLength: 150 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8, description: 'Must contain uppercase, lowercase and digit' }
+        studentCode: { type: string, pattern: '^\\d{8}$', example: '12345678' }
+        enrollmentYear: { type: integer, minimum: 2015, description: 'Year the student enrolled in university' }
+        specializationId: { type: integer, minimum: 1 }
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+    AuthResponse:
+      type: object
+      properties:
+        accessToken: { type: string }
+        expiresAtUtc: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/User' }
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        fullName: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [Student, Admin] }
+        studentCode: { type: string, nullable: true }
+        enrollmentYear: { type: integer, nullable: true }
+        suggestedLevel: { type: integer, nullable: true }
+        specialization: { $ref: '#/components/schemas/SpecializationSummary' }
+    SpecializationSummary:
+      type: object
+      nullable: true
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        code: { type: string }
+    SpecializationRequest:
+      type: object
+      required: [name, code]
+      properties:
+        name: { type: string, maxLength: 150 }
+        code: { type: string, maxLength: 20, example: CS }
+        description: { type: string, nullable: true }
+        isActive: { type: boolean, default: true }
+    Specialization:
+      allOf:
+        - $ref: '#/components/schemas/SpecializationRequest'
+        - type: object
+          properties:
+            id: { type: integer }
+    SubjectSpecializationRequest:
+      type: object
+      required: [specializationId, level, semester]
+      properties:
+        specializationId: { type: integer }
+        level: { type: integer, minimum: 1, maximum: 4 }
+        semester: { type: integer, minimum: 1, maximum: 2 }
+    SubjectRequest:
+      type: object
+      required: [code, name, specializations]
+      properties:
+        code: { type: string, maxLength: 50 }
+        name: { type: string, maxLength: 150 }
+        description: { type: string, nullable: true }
+        isActive: { type: boolean, default: true }
+        specializations: { type: array, minItems: 1, items: { $ref: '#/components/schemas/SubjectSpecializationRequest' } }
+    Subject:
+      allOf:
+        - $ref: '#/components/schemas/SubjectRequest'
+        - type: object
+          properties:
+            id: { type: integer }
+    Resource:
+      type: object
+      properties:
+        id: { type: integer }
+        title: { type: string }
+        description: { type: string, nullable: true }
+        category: { type: string, enum: [LectureNotes, Summary, PreviousExam] }
+        academicYear: { type: integer, nullable: true }
+        fileName: { type: string }
+        fileSize: { type: integer, format: int64 }
+        uploadedAt: { type: string, format: date-time }
+        uploader: { type: object, properties: { id: { type: string }, fullName: { type: string } } }
+        subject: { type: object, properties: { id: { type: integer }, code: { type: string }, name: { type: string } } }
+    PagedResources:
+      type: object
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Resource' } }
+        page: { type: integer }
+        pageSize: { type: integer }
+        totalCount: { type: integer, format: int64 }
+        totalPages: { type: integer }
+        message: { type: string, nullable: true }
+    ApiResponseUser:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/User' }
+        error: { nullable: true }
+        traceId: { type: string }
+    ApiResponseAuth:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/AuthResponse' }
+        error: { nullable: true }
+        traceId: { type: string }
+    ApiResponseSpecializations:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/Specialization' } }
+        error: { nullable: true }
+        traceId: { type: string }
+    ApiResponseSubjects:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { type: array, items: { $ref: '#/components/schemas/Subject' } }
+        error: { nullable: true }
+        traceId: { type: string }
+    ApiResponseResource:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/Resource' }
+        error: { nullable: true }
+        traceId: { type: string }
+    ApiResponseResourcesPage:
+      type: object
+      properties:
+        success: { type: boolean }
+        data: { $ref: '#/components/schemas/PagedResources' }
+        error: { nullable: true }
+        traceId: { type: string }
+
