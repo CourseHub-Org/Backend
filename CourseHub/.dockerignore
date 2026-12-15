@@ -1,0 +1,15 @@
+**/.git
+**/.vs
+**/bin
+**/obj
+**/.artifacts
+**/artifacts
+**/publish
+**/storage
+**/logs
+**/.env
+**/.env.*
+!**/.env.example
+**/appsettings.Production.json
+**/appsettings.Local.json
+**/secrets.json

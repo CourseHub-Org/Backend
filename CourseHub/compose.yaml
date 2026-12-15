@@ -1,0 +1,23 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: coursehub-api:local
+    ports:
+      - "${COURSEHUB_PORT:-8080}:8080"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_HTTP_PORTS: "8080"
+      ConnectionStrings__DefaultConnection: "${COURSEHUB_CONNECTION_STRING:?Set COURSEHUB_CONNECTION_STRING in .env}"
+      Jwt__Key: "${COURSEHUB_JWT_KEY:?Set COURSEHUB_JWT_KEY in .env}"
+      Database__AutoMigrate: "${COURSEHUB_AUTO_MIGRATE:-false}"
+      Swagger__Enabled: "true"
+      Cors__AllowedOrigins__0: "${COURSEHUB_CORS_ORIGIN:-http://localhost:3000}"
+      Storage__RootPath: /app/storage
+    volumes:
+      - coursehub-storage:/app/storage
+    restart: unless-stopped
+
+volumes:
+  coursehub-storage:

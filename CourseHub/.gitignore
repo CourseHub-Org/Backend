@@ -9,3 +9,6 @@ appsettings.Local.json
 logs/
 publish/
 artifacts/
+
+# Local Docker configuration
+.env
