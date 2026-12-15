@@ -18,7 +18,7 @@ public static class DependencyInjection
         if (string.IsNullOrWhiteSpace(connection)) throw new InvalidOperationException("ConnectionStrings:DefaultConnection must be configured.");
         services.AddDbContext<AppDbContext>(options => options.UseSqlServer(connection));
         services.AddScoped<DbSeeder>();
-        services.AddScoped<DevSeedData>();
+        services.AddScoped<CurriculumSeeder>();
         services.AddScoped<SpecializationRepository>();
         services.AddScoped<SubjectRepository>();
         services.AddScoped<ResourceRepository>();

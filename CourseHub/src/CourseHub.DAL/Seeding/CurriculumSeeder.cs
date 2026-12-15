@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 
 namespace CourseHub.DAL.Seeding;
 
-public sealed class DevSeedData(AppDbContext db, ILogger<DevSeedData> logger)
+public sealed class CurriculumSeeder(AppDbContext db, ILogger<CurriculumSeeder> logger)
 {
     private const string ResourceName = "CourseHub.DAL.Seeding.curriculum.json";
 
@@ -65,7 +65,7 @@ public sealed class DevSeedData(AppDbContext db, ILogger<DevSeedData> logger)
 
         await db.SaveChangesAsync(cancellationToken);
         logger.LogInformation(
-            "Development curriculum seed complete: added {Specializations} specializations, {Subjects} subjects, and {Links} links.",
+            "Curriculum seed complete: added {Specializations} specializations, {Subjects} subjects, and {Links} links.",
             insertedSpecializations, insertedSubjects, insertedLinks);
     }
 

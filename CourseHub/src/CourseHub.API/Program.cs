@@ -149,8 +149,7 @@ public sealed class Program
             var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
             await db.Database.MigrateAsync();
             await scope.ServiceProvider.GetRequiredService<DbSeeder>().SeedAsync();
-            if (app.Environment.IsDevelopment())
-                await scope.ServiceProvider.GetRequiredService<DevSeedData>().SeedAsync();
+            await scope.ServiceProvider.GetRequiredService<CurriculumSeeder>().SeedAsync();
         }
         app.UseExceptionHandler();
         app.UseStatusCodePages(async context =>
