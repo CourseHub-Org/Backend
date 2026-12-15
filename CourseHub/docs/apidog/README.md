@@ -163,7 +163,7 @@ const response = await fetch(`${baseUrl}/api/auth/me`, {
 | `category` | text | نعم | `LectureNotes` أو `Summary` أو `PreviousExam` |
 | `academicYear` | number | لا | السنة الأكاديمية إذا كانت متاحة |
 | `subjectId` | number | نعم | ID من قائمة المواد |
-| `file` | file | نعم | PDF حتى 20 MiB |
+| `file` | file | نعم | PDF أو HTML حتى 20 MiB؛ ملفات HTML تُنزّل كمرفق ولا تُعرض داخل الموقع |
 
 مثال browser fetch:
 
@@ -186,8 +186,9 @@ const response = await fetch(`${baseUrl}/api/resources`, {
 
 ## تنزيل أو معاينة
 
-- تنزيل: `GET /api/resources/{id}/download` مع Bearer token؛ ترجع PDF مع `Content-Disposition` للتنزيل.
+- تنزيل: `GET /api/resources/{id}/download` مع Bearer token؛ يدعم ملفات PDF وHTML.
 - معاينة: `GET /api/resources/{id}/download?inline=true` لطلب عرض inline.
+- ملفات HTML تُرسل دائمًا كمرفقات للتنزيل حتى لا تعمل داخل أصل الـ API. طلب `inline=true` لا يعرضها داخل المتصفح.
 - استخدم `fetch` مع Authorization ثم `response.blob()` إذا احتجت تمرير token يدويًا؛ رابط مباشر في `<a>` لا يضيف Bearer header تلقائيًا. بديل الواجهة فتح stream عبر fetch وإنشاء object URL، ثم إلغاءه بعد الانتهاء.
 - الخادم يدعم byte ranges للـ PDF.
 

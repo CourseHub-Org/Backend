@@ -14,6 +14,7 @@ namespace CourseHub.BLL.Services;
 public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICurrentUser currentUser, TimeProvider timeProvider, ILogger<ResourceService> logger) : IResourceService
 {
     private const string PdfContentType = "application/pdf";
+    private const string DownloadContentType = "application/octet-stream";
 
     public async Task<Result<PagedResult<ResourceDto>>> ListBySubjectAsync(int subjectId, string? order, int page, int pageSize, bool isAdmin, CancellationToken ct)
     {
@@ -46,10 +47,14 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
-        if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF file is required.", ErrorType.Validation);
+        if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF or HTML file is required.", ErrorType.Validation);
         if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 20 MB limit.", ErrorType.PayloadTooLarge);
-        if (!string.Equals(Path.GetExtension(request.FileName), ".pdf", StringComparison.OrdinalIgnoreCase) || !string.Equals(request.ContentType, PdfContentType, StringComparison.OrdinalIgnoreCase))
-            return new Error(ErrorCodes.UnsupportedFileType, "Only PDF files are supported.", ErrorType.UnsupportedMediaType);
+        var extension = Path.GetExtension(request.FileName);
+        var isPdf = string.Equals(extension, ".pdf", StringComparison.OrdinalIgnoreCase);
+        var isHtml = string.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(extension, ".htm", StringComparison.OrdinalIgnoreCase);
+        if ((!isPdf && !isHtml) || (isPdf && !string.Equals(request.ContentType, PdfContentType, StringComparison.OrdinalIgnoreCase)))
+            return new Error(ErrorCodes.UnsupportedFileType, "Only PDF and HTML files are supported.", ErrorType.UnsupportedMediaType);
         if (errors.Count > 0) return Error.Validation(errors);
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
@@ -58,13 +63,13 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         await request.Content.CopyToAsync(buffer, ct);
         var bytes = buffer.ToArray();
         if (bytes.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 20 MB limit.", ErrorType.PayloadTooLarge);
-        if (bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8))
+        if (isPdf && (bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)))
             return new Error(ErrorCodes.InvalidPdfSignature, "The file does not have a valid PDF signature.", ErrorType.UnsupportedMediaType);
         var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         if (await work.Resources.HashExistsAsync(request.SubjectId, hash, ct)) return Error.Conflict(ErrorCodes.DuplicateResource, "A resource with the same content already exists in this subject.");
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var relative = $"{now:yyyy}/{now:MM}/{Guid.NewGuid():N}.pdf";
+        var relative = $"{now:yyyy}/{now:MM}/{Guid.NewGuid():N}{(isPdf ? ".pdf" : ".html")}";
         var safeName = SanitizeFileName(request.FileName);
         await using var stream = new MemoryStream(bytes, writable: false);
         await storage.SaveAsync(stream, relative, ct);
@@ -72,7 +77,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         {
             Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
             AcademicYear = request.AcademicYear, OriginalFileName = safeName, StoredFileName = relative,
-            ContentType = PdfContentType, FileSize = bytes.LongLength, ContentHash = hash, UploadedAt = now,
+            ContentType = isPdf ? PdfContentType : DownloadContentType, FileSize = bytes.LongLength, ContentHash = hash, UploadedAt = now,
             UploadedById = currentUser.UserId, SubjectId = request.SubjectId
         };
         try

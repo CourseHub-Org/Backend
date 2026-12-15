@@ -37,8 +37,9 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
     public async Task<IActionResult> Download(int id, [FromQuery] bool inline = false, CancellationToken ct = default) =>
         Handle(await service.DownloadAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), download =>
         {
-            if (inline) Response.Headers.ContentDisposition = $"inline; filename*=UTF-8''{Uri.EscapeDataString(download.FileName)}";
-            return File(download.Content, download.ContentType, inline ? null : download.FileName, enableRangeProcessing: true);
+            var canDisplayInline = inline && string.Equals(download.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase);
+            if (canDisplayInline) Response.Headers.ContentDisposition = $"inline; filename*=UTF-8''{Uri.EscapeDataString(download.FileName)}";
+            return File(download.Content, download.ContentType, canDisplayInline ? null : download.FileName, enableRangeProcessing: true);
         });
 
     [Authorize(Policy = "AdminOnly"), HttpDelete("{id:int}")]

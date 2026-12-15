@@ -219,8 +219,8 @@ paths:
   /api/resources:
     post:
       tags: [Resources]
-      summary: Upload a PDF resource (Student)
-      description: Multipart upload, maximum PDF size 20 MiB. Student uploads are rate limited. Category is LectureNotes, Summary or PreviousExam.
+      summary: Upload a PDF or HTML resource (Student)
+      description: Multipart upload, maximum file size 20 MiB. PDF files can be previewed inline; HTML files are always downloaded as attachments. Student uploads are rate limited. Category is LectureNotes, Summary or PreviousExam.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -266,13 +266,17 @@ paths:
   /api/resources/{id}/download:
     get:
       tags: [Resources]
-      summary: Download or preview a resource PDF
+      summary: Download or preview a resource file
       security: [{ bearerAuth: [] }]
       parameters:
         - { $ref: '#/components/parameters/Id' }
-        - { name: inline, in: query, schema: { type: boolean, default: false }, description: 'false downloads as attachment; true requests inline display' }
+        - { name: inline, in: query, schema: { type: boolean, default: false }, description: 'PDF only: true requests inline preview; HTML files are always attachments' }
       responses:
-        '200': { description: PDF binary; supports byte ranges, content type application/pdf, content: { application/pdf: { schema: { type: string, format: binary } } } }
+        '200':
+          description: PDF or HTML file; supports byte ranges. HTML is served as an attachment.
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            application/octet-stream: { schema: { type: string, format: binary } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 components:
