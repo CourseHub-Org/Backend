@@ -11,15 +11,15 @@ namespace CourseHub.Controllers;
 [Route("api/resources")]
 public sealed class ResourcesController(IResourceService service) : ApiControllerBase
 {
-    [Authorize, HttpGet("subject/{subjectId:int}")]
+    [HttpGet("subject/{subjectId:int}")]
     public async Task<IActionResult> BySubject(int subjectId, [FromQuery] string? order = "desc", [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
         Handle(await service.ListBySubjectAsync(subjectId, order, page, pageSize, User.IsInRole(Domain.Constants.Roles.Admin), ct), rows => Envelope(rows));
 
-    [Authorize, HttpGet("search")]
+    [HttpGet("search")]
     public async Task<IActionResult> Search([FromQuery] string? query, [FromQuery] string? order = "desc", [FromQuery] int? subjectId = null, [FromQuery] ResourceCategory? category = null, [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
         Handle(await service.SearchAsync(query, order, subjectId, category, page, pageSize, User.IsInRole(Domain.Constants.Roles.Admin), ct), rows => Envelope(rows));
 
-    [Authorize, HttpGet("{id:int}")]
+    [HttpGet("{id:int}")]
     public async Task<IActionResult> Get(int id, CancellationToken ct) =>
         Handle(await service.GetAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), dto => Envelope(dto));
 
