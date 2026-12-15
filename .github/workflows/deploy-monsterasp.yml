@@ -50,9 +50,11 @@ jobs:
           [xml]$settings = $env:MONSTERASP_PUBLISH_PROFILE
           $profile = $settings.publishData.publishProfile | Where-Object { $_.publishMethod -eq 'MSDeploy' } | Select-Object -First 1
           if ($null -eq $profile) { throw 'The publish profile does not contain an MSDeploy profile.' }
+          $server = [string]$profile.publishUrl
+          if ($server -notmatch '^https?://') { $server = "https://${server}:8172" }
           $values = @{
             website_name = [string]$profile.msdeploySite
-            server_computer_name = [string]$profile.publishUrl
+            server_computer_name = $server
             server_username = [string]$profile.userName
             server_password = [string]$profile.userPWD
           }
