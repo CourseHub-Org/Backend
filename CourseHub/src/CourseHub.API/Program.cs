@@ -116,9 +116,9 @@ public sealed class Program
         {
             if (origins.Length > 0) policy.WithOrigins(origins).AllowCredentials().WithMethods("GET", "POST", "PUT", "DELETE", "OPTIONS").WithHeaders("Authorization", "Content-Type").WithExposedHeaders("Content-Disposition");
         }));
-        builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options => options.MultipartBodyLengthLimit = 21 * 1024 * 1024);
-        builder.Services.Configure<Microsoft.AspNetCore.Builder.IISServerOptions>(options => options.MaxRequestBodySize = 21 * 1024 * 1024);
-        builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = 21 * 1024 * 1024);
+        builder.Services.Configure<Microsoft.AspNetCore.Http.Features.FormOptions>(options => options.MultipartBodyLengthLimit = Limits.MaxUploadRequestSizeBytes);
+        builder.Services.Configure<Microsoft.AspNetCore.Builder.IISServerOptions>(options => options.MaxRequestBodySize = Limits.MaxUploadRequestSizeBytes);
+        builder.WebHost.ConfigureKestrel(options => options.Limits.MaxRequestBodySize = Limits.MaxUploadRequestSizeBytes);
         builder.Services.AddControllers().AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
         builder.Services.Configure<ApiBehaviorOptions>(options => options.InvalidModelStateResponseFactory = context =>
         {

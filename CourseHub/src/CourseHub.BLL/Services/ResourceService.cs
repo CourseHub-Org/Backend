@@ -49,7 +49,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
         if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF or HTML file is required.", ErrorType.Validation);
-        if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 20 MB limit.", ErrorType.PayloadTooLarge);
+        if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 5 MiB limit.", ErrorType.PayloadTooLarge);
         var extension = Path.GetExtension(request.FileName);
         var isPdf = string.Equals(extension, ".pdf", StringComparison.OrdinalIgnoreCase);
         var isHtml = string.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase)
@@ -63,7 +63,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         await using var buffer = new MemoryStream((int)Math.Min(request.Length, int.MaxValue));
         await request.Content.CopyToAsync(buffer, ct);
         var bytes = buffer.ToArray();
-        if (bytes.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 20 MB limit.", ErrorType.PayloadTooLarge);
+        if (bytes.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 5 MiB limit.", ErrorType.PayloadTooLarge);
         if (isPdf && (bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)))
             return new Error(ErrorCodes.InvalidPdfSignature, "The file does not have a valid PDF signature.", ErrorType.UnsupportedMediaType);
         var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();

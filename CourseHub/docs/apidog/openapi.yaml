@@ -220,7 +220,7 @@ paths:
     post:
       tags: [Resources]
       summary: Upload a PDF or HTML resource (Student or Admin)
-      description: Multipart upload, maximum file size 20 MiB. Student and Admin roles may upload. PDF files can be previewed inline; HTML files are always downloaded as attachments. Uploads are rate limited. Category is LectureNotes, Summary or PreviousExam.
+      description: Multipart upload, maximum file size 5 MiB; total request limit 6 MiB. Student and Admin roles may upload. PDF files can be previewed inline; HTML files are always downloaded as attachments. Uploads are rate limited. Category is LectureNotes, Summary or PreviousExam.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
