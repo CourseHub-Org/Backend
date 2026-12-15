@@ -12,3 +12,5 @@ artifacts/
 
 # Local Docker configuration
 .env
+
+*.publishSettings

@@ -18,7 +18,7 @@ jobs:
         run: docker build --file CourseHub/Dockerfile --tag coursehub-api:${{ github.sha }} CourseHub
 
   publish-and-deploy:
-    name: Publish ASP.NET app to MonsterASP
+    name: Test, publish, and deploy to MonsterASP
     needs: validate-container
     runs-on: windows-latest
     defaults:
@@ -34,13 +34,38 @@ jobs:
         run: dotnet restore CourseHub.sln
       - name: Build
         run: dotnet build CourseHub.sln --configuration Release --no-restore
+      - name: Test
+        run: dotnet test CourseHub.sln --configuration Release --no-build --no-restore
       - name: Publish API
         run: dotnet publish src/CourseHub.API/CourseHub.API.csproj --configuration Release --no-restore --output publish
+      - name: Read WebDeploy settings from the protected publish profile
+        id: webdeploy
+        shell: pwsh
+        env:
+          MONSTERASP_PUBLISH_PROFILE: ${{ secrets.MONSTERASP_PUBLISH_PROFILE }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:MONSTERASP_PUBLISH_PROFILE)) {
+            throw 'Add the MONSTERASP_PUBLISH_PROFILE repository secret before deploying.'
+          }
+          [xml]$settings = $env:MONSTERASP_PUBLISH_PROFILE
+          $profile = $settings.publishData.publishProfile | Where-Object { $_.publishMethod -eq 'MSDeploy' } | Select-Object -First 1
+          if ($null -eq $profile) { throw 'The publish profile does not contain an MSDeploy profile.' }
+          $values = @{
+            website_name = [string]$profile.msdeploySite
+            server_computer_name = [string]$profile.publishUrl
+            server_username = [string]$profile.userName
+            server_password = [string]$profile.userPWD
+          }
+          foreach ($key in $values.Keys) {
+            if ([string]::IsNullOrWhiteSpace($values[$key])) { throw "The MSDeploy profile is missing $key." }
+            Write-Output "::add-mask::$($values[$key])"
+            "$key=$($values[$key])" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          }
       - name: Deploy to MonsterASP using WebDeploy
         uses: rasmusbuchholdt/simply-web-deploy@2.2.0
         with:
-          website-name: ${{ secrets.WEBSITE_NAME }}
-          server-computer-name: ${{ secrets.SERVER_COMPUTER_NAME }}
-          server-username: ${{ secrets.SERVER_USERNAME }}
-          server-password: ${{ secrets.SERVER_PASSWORD }}
+          website-name: ${{ steps.webdeploy.outputs.website_name }}
+          server-computer-name: ${{ steps.webdeploy.outputs.server_computer_name }}
+          server-username: ${{ steps.webdeploy.outputs.server_username }}
+          server-password: ${{ steps.webdeploy.outputs.server_password }}
           source-path: 'CourseHub/publish/'

@@ -54,14 +54,24 @@ Import the OpenAPI contract into Apidog and read the frontend integration guide:
 
 ## Docker and deployment
 
-MonsterASP.NET runs ASP.NET Core apps on IIS and does not run Docker containers. The Dockerfile and Compose file in this folder are for local container development and CI image validation. The GitHub Actions workflow builds the image, then publishes the API and deploys the regular ASP.NET publish output to MonsterASP through WebDeploy.
+MonsterASP.NET hosts ASP.NET Core applications on IIS and does not run Docker containers. The Dockerfile and Compose file in this repository support local development and CI image validation; production deployment uploads the regular ASP.NET publish output through WebDeploy.
 
-For local Docker use, copy `.env.example` to `.env`, replace the connection string and JWT key, then run:
+For local Docker use, copy `.env.example` to `.env`, replace the placeholders with local development values, then run:
 
 ```powershell
 docker compose up --build
 ```
 
-The API listens on `http://localhost:8080`. The named Docker volume keeps uploaded files between container recreations. The `.env` file is ignored by Git.
+The API listens on `http://localhost:8080`. Docker Compose keeps uploaded files in a named volume. `.env` is ignored by Git.
 
-Before enabling the workflow, add these repository Actions secrets using the values from the MonsterASP **Deploy → Visual Studio access** card: `WEBSITE_NAME`, `SERVER_COMPUTER_NAME`, `SERVER_USERNAME`, and `SERVER_PASSWORD`. Keep database credentials and the JWT signing key in MonsterASP **Scripting → Environment variables**, not in GitHub or a deployed settings file. Use the database provider's **Local access** connection string for the hosted website. Set `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__DefaultConnection`, `Jwt__Key`, and the admin seed settings there. Set `Database__AutoMigrate=true` for the first startup if this database has not received the migration, then set it to `false` after the schema is created.
+### MonsterASP setup
+
+The deployment workflow is `.github/workflows/deploy-monsterasp.yml`. It runs on pushes to `Develop` and can also be started manually from GitHub Actions. It restores, builds, runs the solution tests, builds the Docker image for validation, publishes `src/CourseHub.API/CourseHub.API.csproj`, then deploys the published output to the MonsterASP IIS website using WebDeploy.
+
+In GitHub, open **Repository → Settings → Secrets and variables → Actions → New repository secret** and create:
+
+- `MONSTERASP_PUBLISH_PROFILE`: paste the full contents of the `.publishSettings` file downloaded from the MonsterASP **Deploy → Visual Studio access** card. Do not commit the profile file or paste its contents into issues, chat, or source files.
+
+Set the application configuration in MonsterASP **Website → Scripting → Environment variables**. The SQL Server database configured for this site is `db88049` on `db88049.databaseasp.net`; set `ConnectionStrings__DefaultConnection` to the Local Access connection string using the database password from your password manager. Also configure `ASPNETCORE_ENVIRONMENT=Production`, `Jwt__Key`, `SeedAdmin__Email`, `SeedAdmin__Password`, and `SeedAdmin__FullName`. Set `Database__AutoMigrate=true` for the first startup when applying the existing EF Core migration, then set it to `false` after the database is initialized. Set `Cors__AllowedOrigins__0` to the deployed frontend origin when known.
+
+Never put the SQL password, JWT signing key, or administrator password in GitHub or a committed appsettings file. The database Local Access hostname is intended for the hosted website; do not use it from GitHub-hosted runners. After the required secrets and website environment variables are set, pushing to `Develop` starts deployment to `https://coursehub-app.runasp.net`.
