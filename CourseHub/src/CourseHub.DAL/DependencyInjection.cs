@@ -1,8 +1,8 @@
 using CourseHub.BLL.Abstractions;
 using CourseHub.BLL.Abstractions.Repositories;
 using CourseHub.DAL.Repositories;
-using CourseHub.DAL.Storage;
 using CourseHub.DAL.Seeding;
+using CourseHub.DAL.Storage;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

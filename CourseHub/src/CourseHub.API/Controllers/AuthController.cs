@@ -4,7 +4,6 @@ using CourseHub.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
-using Microsoft.Extensions.Options;
 
 namespace CourseHub.Controllers;
 
@@ -54,8 +53,12 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
 
     private void WriteCookie(string token, DateTime expires) => Response.Cookies.Append(CookieName, token, new CookieOptions
     {
-        HttpOnly = true, Secure = !environment.IsDevelopment() || Request.IsHttps, SameSite = _sameSite,
-        Path = "/api/auth", Expires = new DateTimeOffset(DateTime.SpecifyKind(expires, DateTimeKind.Utc)), IsEssential = true
+        HttpOnly = true,
+        Secure = !environment.IsDevelopment() || Request.IsHttps,
+        SameSite = _sameSite,
+        Path = "/api/auth",
+        Expires = new DateTimeOffset(DateTime.SpecifyKind(expires, DateTimeKind.Utc)),
+        IsEssential = true
     });
 }
 

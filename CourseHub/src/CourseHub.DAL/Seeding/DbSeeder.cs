@@ -41,8 +41,11 @@ public sealed class DbSeeder(
         }
         var user = new ApplicationUser
         {
-            UserName = email, Email = email, FullName = string.IsNullOrWhiteSpace(options.FullName) ? "System Administrator" : options.FullName.Trim(),
-            IsActive = true, CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+            UserName = email,
+            Email = email,
+            FullName = string.IsNullOrWhiteSpace(options.FullName) ? "System Administrator" : options.FullName.Trim(),
+            IsActive = true,
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         };
         IdentityResult created;
         if (environment.IsDevelopment())
