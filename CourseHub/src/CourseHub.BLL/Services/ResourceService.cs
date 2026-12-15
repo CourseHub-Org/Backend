@@ -43,7 +43,8 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     {
         var errors = new Dictionary<string, string[]>();
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
-        if (!string.Equals(currentUser.Role, Roles.Student, StringComparison.Ordinal)) return Error.Forbidden();
+        if (!string.Equals(currentUser.Role, Roles.Student, StringComparison.Ordinal)
+            && !string.Equals(currentUser.Role, Roles.Admin, StringComparison.Ordinal)) return Error.Forbidden();
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
