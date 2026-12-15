@@ -142,7 +142,7 @@ const response = await fetch(`${baseUrl}/api/auth/me`, {
 
 ## الموارد: استعراض وبحث
 
-كل endpoints في `/api/resources` تتطلب دخولًا.
+قراءة قوائم الموارد والبحث وتفاصيل المورد عامة ولا تحتاج Bearer token. تنزيل/معاينة PDF ما زال يتطلب تسجيل الدخول، والرفع للطلاب فقط والحذف للمدير فقط.
 
 - `GET /api/resources/subject/{subjectId}?page=1&pageSize=20&order=desc`
 - `GET /api/resources/search?query=algorithms&subjectId=1&category=LectureNotes&page=1&pageSize=20&order=desc`

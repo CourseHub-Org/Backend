@@ -192,8 +192,8 @@ paths:
     get:
       tags: [Resources]
       summary: List resources for a subject
-      description: Requires authentication. Results are paginated; pageSize is capped at 50.
-      security: [{ bearerAuth: [] }]
+      description: Public. Results are paginated; pageSize is capped at 50.
+      security: []
       parameters:
         - { name: subjectId, in: path, required: true, schema: { type: integer } }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
@@ -201,12 +201,12 @@ paths:
         - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
       responses:
         '200': { description: Paged resources, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResourcesPage' } } } }
-        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/resources/search:
     get:
       tags: [Resources]
       summary: Search resources
-      security: [{ bearerAuth: [] }]
+      description: Public resource search.
+      security: []
       parameters:
         - { name: query, in: query, schema: { type: string }, description: Search text }
         - { name: order, in: query, schema: { type: string, enum: [asc, desc], default: desc } }
@@ -216,7 +216,6 @@ paths:
         - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
       responses:
         '200': { description: Paged matching resources, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResourcesPage' } } } }
-        '401': { $ref: '#/components/responses/Unauthorized' }
   /api/resources:
     post:
       tags: [Resources]
@@ -249,7 +248,8 @@ paths:
     get:
       tags: [Resources]
       summary: Get resource metadata
-      security: [{ bearerAuth: [] }]
+      description: Public resource metadata.
+      security: []
       parameters: [{ $ref: '#/components/parameters/Id' }]
       responses:
         '200': { description: Resource metadata, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResource' } } } }
