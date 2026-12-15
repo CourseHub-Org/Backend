@@ -10,8 +10,8 @@ public sealed class DesignTimeDbContextFactory : IDesignTimeDbContextFactory<App
     public AppDbContext CreateDbContext(string[] args)
     {
         var connection = Environment.GetEnvironmentVariable("ConnectionStrings__DefaultConnection")
-            ?? ReadUserSecretConnection()
-            ?? ReadProductionConnection();
+            ?? ReadProductionConnection()
+            ?? ReadUserSecretConnection();
 
         if (string.IsNullOrWhiteSpace(connection))
             throw new InvalidOperationException(
