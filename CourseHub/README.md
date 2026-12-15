@@ -52,3 +52,16 @@ Use User Secrets for local development and environment variables or deployment s
 
 Import the OpenAPI contract into Apidog and read the frontend integration guide: [Apidog documentation](docs/apidog/README.md) | [OpenAPI specification](docs/apidog/openapi.yaml).
 
+## Docker and deployment
+
+MonsterASP.NET runs ASP.NET Core apps on IIS and does not run Docker containers. The Dockerfile and Compose file in this folder are for local container development and CI image validation. The GitHub Actions workflow builds the image, then publishes the API and deploys the regular ASP.NET publish output to MonsterASP through WebDeploy.
+
+For local Docker use, copy `.env.example` to `.env`, replace the connection string and JWT key, then run:
+
+```powershell
+docker compose up --build
+```
+
+The API listens on `http://localhost:8080`. The named Docker volume keeps uploaded files between container recreations. The `.env` file is ignored by Git.
+
+Before enabling the workflow, add these repository Actions secrets using the values from the MonsterASP **Deploy → Visual Studio access** card: `WEBSITE_NAME`, `SERVER_COMPUTER_NAME`, `SERVER_USERNAME`, and `SERVER_PASSWORD`. Keep database credentials and the JWT signing key in MonsterASP **Scripting → Environment variables**, not in GitHub or a deployed settings file. Use the database provider's **Local access** connection string for the hosted website. Set `ASPNETCORE_ENVIRONMENT=Production`, `ConnectionStrings__DefaultConnection`, `Jwt__Key`, and the admin seed settings there. Set `Database__AutoMigrate=true` for the first startup if this database has not received the migration, then set it to `false` after the schema is created.

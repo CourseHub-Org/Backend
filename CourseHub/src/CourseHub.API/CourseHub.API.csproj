@@ -24,5 +24,10 @@
     <ProjectReference Include="..\CourseHub.DAL\CourseHub.DAL.csproj" />
   </ItemGroup>
 
-</Project>
+  <ItemGroup>
+    <!-- Production credentials belong in the hosting provider's environment variables. -->
+    <Content Update="appsettings.Production.json" CopyToPublishDirectory="Never" />
+    <Content Update="appsettings.Development.json" CopyToPublishDirectory="Never" />
+  </ItemGroup>
 
+</Project>
