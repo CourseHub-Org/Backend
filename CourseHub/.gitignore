@@ -5,7 +5,7 @@
 *.suo
 appsettings.Production.json
 appsettings.Local.json
-storage/
+**/CourseHub.API/storage/
 logs/
 publish/
 artifacts/
