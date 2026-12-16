@@ -82,6 +82,9 @@ public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(d
     }
     public Task<bool> HashExistsAsync(int subjectId, string hash, CancellationToken ct, int? excludeResourceId = null) =>
         Db.Resources.AnyAsync(x => x.SubjectId == subjectId && x.ContentHash == hash && (!excludeResourceId.HasValue || x.Id != excludeResourceId), ct);
+    public async Task<long> SumFileSizesByUploaderAsync(string userId, CancellationToken ct) =>
+        await Db.Resources.AsNoTracking().Where(x => x.UploadedById == userId)
+            .SumAsync(x => (long?)x.FileSize, ct) ?? 0L;
 }
 
 public sealed class UserRepository(AppDbContext db) : IUserRepository

@@ -38,6 +38,7 @@ public interface IResourceRepository : IRepository<Resource>
     Task<IReadOnlyList<Resource>> ListByUploaderWithDetailsAsync(string userId, CancellationToken ct);
     Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria criteria, CancellationToken ct);
     Task<bool> HashExistsAsync(int subjectId, string hash, CancellationToken ct, int? excludeResourceId = null);
+    Task<long> SumFileSizesByUploaderAsync(string userId, CancellationToken ct);
 }
 public interface IUserRepository
 {

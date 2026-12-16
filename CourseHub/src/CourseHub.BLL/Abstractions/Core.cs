@@ -54,6 +54,7 @@ public interface IAdminService
 public interface IProfileService
 {
     Task<Result<PublicProfileDto>> GetAsync(string userId, CancellationToken ct);
+    Task<Result<UploadQuotaDto>> GetUploadQuotaAsync(string userId, CancellationToken ct);
 }
 
 public interface IAuthService

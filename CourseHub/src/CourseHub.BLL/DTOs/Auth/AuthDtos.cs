@@ -17,5 +17,6 @@ public sealed record CreateCohortAdminRequest(string FullName, string Email, str
 public sealed record PromoteCohortAdminRequest(string StudentCode);
 public sealed record ManagedStudentDto(string Id, string FullName, string Email, string StudentCode, short EnrollmentYear, int SuggestedLevel, bool IsActive, int UploadedFileCount, SpecializationSummary? Specialization);
 public sealed record PublicProfileDto(string Id, string FullName, string Email, string? StudentCode, short? EnrollmentYear, int? SuggestedLevel, SpecializationSummary? Specialization, int UploadedFileCount, IReadOnlyList<CourseHub.BLL.DTOs.Resources.ResourceDto> UploadedResources);
+public sealed record UploadQuotaDto(long UsedBytes, long LimitBytes);
 public sealed record AuthResponse(string AccessToken, DateTime ExpiresAtUtc, UserDto User);
 public sealed record AuthSession(AuthResponse Response, string RefreshToken, DateTime RefreshExpiresAtUtc);
