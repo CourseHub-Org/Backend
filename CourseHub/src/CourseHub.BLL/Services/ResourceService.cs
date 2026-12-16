@@ -54,6 +54,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
+        if (request.AcademicYear is short uploadYear && !IsValidAcademicYear(uploadYear)) errors["academicYear"] = ["Enter a four-digit academic year between 2000 and next year."];
         if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF, HTML, or image file is required.", ErrorType.Validation);
         if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 5 MiB limit.", ErrorType.PayloadTooLarge);
         var extension = Path.GetExtension(request.FileName);
@@ -121,6 +122,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
+        if (request.AcademicYear is short updateYear && !IsValidAcademicYear(updateYear)) errors["academicYear"] = ["Enter a four-digit academic year between 2000 and next year."];
         if (errors.Count > 0) return Error.Validation(errors);
         var resource = await work.Resources.GetTrackedAsync(id, ct);
         if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
@@ -179,6 +181,8 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         "image/webp" => bytes.Length >= 12 && bytes[..4].SequenceEqual("RIFF"u8) && bytes.Slice(8, 4).SequenceEqual("WEBP"u8),
         _ => false
     };
+
+    private bool IsValidAcademicYear(short year) => year >= 2000 && year <= timeProvider.GetUtcNow().Year + 1;
 
     private static ResourceDto Map(Resource r) => new(r.Id, r.Title, r.Description, r.Category, r.AcademicYear, r.OriginalFileName, r.FileSize, r.UploadedAt,
         new ResourceUploaderDto(r.UploadedBy?.Id ?? r.UploadedById, r.UploadedBy?.FullName ?? string.Empty),
