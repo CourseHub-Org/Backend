@@ -19,7 +19,7 @@ public sealed class AdminController(IAdminService service) : ApiControllerBase
     public async Task<IActionResult> PromoteStudentToCohortAdmin(PromoteCohortAdminRequest request, CancellationToken ct) =>
         Handle(await service.PromoteStudentToCohortAdminAsync(request, ct), user => Envelope(user));
 
-    [HttpGet("cohort-admins"), Authorize(Policy = "AdminOnly")]
+    [HttpGet("cohort-admins"), Authorize(Policy = "CohortManagement")]
     public async Task<IActionResult> CohortAdmins(CancellationToken ct) =>
         Handle(await service.ListCohortAdminsAsync(ct), admins => Envelope(admins));
 

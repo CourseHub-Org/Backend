@@ -120,9 +120,12 @@ public sealed class AdminService(
 
     public async Task<Result<IReadOnlyList<UserDto>>> ListCohortAdminsAsync(CancellationToken ct)
     {
-        if (!currentUser.IsAdmin) return Error.Forbidden();
+        if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
+        if (currentUser.IsCohortAdmin && !currentUser.EnrollmentYear.HasValue) return Error.Forbidden();
 
         var admins = await users.GetUsersInRoleAsync(Roles.CohortAdmin);
+        if (currentUser.IsCohortAdmin)
+            admins = admins.Where(admin => admin.EnrollmentYear == currentUser.EnrollmentYear).ToList();
         var counts = await work.Users.GetUploadCountsAsync(admins.Select(x => x.Id).ToArray(), ct);
         var result = new List<UserDto>(admins.Count);
         foreach (var admin in admins.OrderBy(x => x.EnrollmentYear).ThenBy(x => x.FullName))
