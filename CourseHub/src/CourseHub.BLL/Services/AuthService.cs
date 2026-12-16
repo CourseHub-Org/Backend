@@ -150,7 +150,8 @@ public sealed class AuthService(
         var check = await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (check.IsLockedOut) return new Error(ErrorCodes.LockedOut, "Too many failed attempts. Try again later.", ErrorType.Locked);
         if (!check.Succeeded) return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
-        if (!user.EmailConfirmed) return Error.Forbidden("email_not_verified", "Verify your email before signing in.");
+        if (!user.EmailConfirmed && await users.IsInRoleAsync(user, Domain.Constants.Roles.Student))
+            return Error.Forbidden("email_not_verified", "Verify your email before signing in.");
         logger.LogInformation("User {UserId} logged in from {Ip}", user.Id, ip);
         return await CreateSessionAsync(user, ct);
     }
