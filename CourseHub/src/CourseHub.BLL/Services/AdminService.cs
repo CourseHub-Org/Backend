@@ -66,6 +66,32 @@ public sealed class AdminService(
         return ToDto(user, Roles.CohortAdmin, specialization);
     }
 
+    public async Task<Result<UserDto>> PromoteStudentToCohortAdminAsync(PromoteCohortAdminRequest request, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin) return Error.Forbidden();
+        var code = request.StudentCode?.Trim() ?? string.Empty;
+        if (!System.Text.RegularExpressions.Regex.IsMatch(code, @"^\d{8}$"))
+            return Error.Validation(new Dictionary<string, string[]> { ["studentCode"] = ["Student code must be exactly 8 digits."] });
+
+        var student = await work.Users.FindByStudentCodeAsync(code, ct);
+        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+            return Error.NotFound(ErrorCodes.NotFound, "No student was found with this code.");
+        if (await users.IsInRoleAsync(student, Roles.CohortAdmin))
+            return Error.Conflict("already_cohort_admin", "This student is already a cohort administrator.");
+
+        var added = await users.AddToRoleAsync(student, Roles.CohortAdmin);
+        if (!added.Succeeded) return Error.Unexpected();
+        var removed = await users.RemoveFromRoleAsync(student, Roles.Student);
+        if (!removed.Succeeded)
+        {
+            await users.RemoveFromRoleAsync(student, Roles.CohortAdmin);
+            return Error.Unexpected();
+        }
+
+        var profile = await work.Users.GetWithSpecializationAsync(student.Id, ct);
+        return ToDto(profile ?? student, Roles.CohortAdmin, profile?.Specialization ?? student.Specialization);
+    }
+
     public async Task<Result<IReadOnlyList<UserDto>>> ListCohortAdminsAsync(CancellationToken ct)
     {
         if (!currentUser.IsAdmin) return Error.Forbidden();

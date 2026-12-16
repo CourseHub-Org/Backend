@@ -178,6 +178,19 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Student not found or outside the administrator's scope }
+  /api/admin/cohort-admins/promote:
+    post:
+      tags: [Administration]
+      summary: Promote a student to cohort administrator by student code
+      description: System Admin only. Keeps the existing account and password, changes the account role from Student to CohortAdmin, and scopes it using the student's enrollment year.
+      security: [{ bearerAuth: [] }]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PromoteCohortAdminRequest' } } } }
+      responses:
+        '200': { description: Promoted cohort administrator }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: No student matches the supplied code }
+        '409': { $ref: '#/components/responses/Conflict' }
   /api/specializations:
     get:
       tags: [Specializations]
@@ -420,6 +433,11 @@ components:
       required: [email]
       properties:
         email: { type: string, format: email }
+    PromoteCohortAdminRequest:
+      type: object
+      required: [studentCode]
+      properties:
+        studentCode: { type: string, pattern: '^\\d{8}$' }
     LoginRequest:
       type: object
       required: [email, password]
