@@ -82,6 +82,7 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
 {
     private readonly AppDbContext Db = db;
     public Task<bool> StudentCodeExistsAsync(string code, CancellationToken ct) => Db.Users.AnyAsync(x => x.StudentCode == code, ct);
+    public Task<ApplicationUser?> FindByStudentCodeAsync(string code, CancellationToken ct) => Db.Users.Include(x => x.Specialization).FirstOrDefaultAsync(x => x.StudentCode == code, ct);
     public async Task<IReadOnlyList<ApplicationUser>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct)
     {
         var studentRoleId = await Db.Roles.Where(x => x.NormalizedName == "STUDENT").Select(x => x.Id).FirstOrDefaultAsync(ct);

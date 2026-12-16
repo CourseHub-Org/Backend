@@ -39,6 +39,7 @@ public interface IResourceRepository : IRepository<Resource>
 public interface IUserRepository
 {
     Task<bool> StudentCodeExistsAsync(string code, CancellationToken ct);
+    Task<ApplicationUser?> FindByStudentCodeAsync(string code, CancellationToken ct);
     Task<IReadOnlyList<ApplicationUser>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
     Task<IReadOnlyDictionary<string, int>> GetUploadCountsAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
     Task<int> CountUploadedResourcesAsync(string userId, CancellationToken ct);
