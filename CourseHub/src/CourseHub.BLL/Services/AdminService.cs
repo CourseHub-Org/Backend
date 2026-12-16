@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Security.Claims;
 using CourseHub.BLL.Abstractions;
 using CourseHub.BLL.Abstractions.Repositories;
 using CourseHub.BLL.DTOs.Auth;
@@ -18,6 +19,8 @@ public sealed class AdminService(
     IFileStorage storage,
     Microsoft.Extensions.Logging.ILogger<AdminService> logger) : IAdminService
 {
+    private const string CohortSuperAdminClaimType = "coursehub:cohort-super-admin";
+
     public async Task<Result<UserDto>> CreateCohortAdminAsync(CreateCohortAdminRequest request, CancellationToken ct)
     {
         if (!currentUser.IsAdmin) return Error.Forbidden();
@@ -118,12 +121,95 @@ public sealed class AdminService(
         return Result.Success();
     }
 
+    public async Task<Result> PromoteCohortAdminToSystemAdminAsync(string adminId, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        if (string.Equals(currentUser.UserId, adminId, StringComparison.Ordinal))
+            return Error.Conflict("cannot_change_own_role", "You cannot change your own administrator scope.");
+
+        var admin = await users.FindByIdAsync(adminId);
+        if (admin is null || !await users.IsInRoleAsync(admin, Roles.CohortAdmin))
+            return Error.NotFound(ErrorCodes.NotFound, "The cohort administrator was not found.");
+
+        var claim = new Claim(CohortSuperAdminClaimType, "true");
+        var markerAdded = await users.AddClaimAsync(admin, claim);
+        if (!markerAdded.Succeeded) return Error.Unexpected();
+
+        var systemRoleAdded = await users.AddToRoleAsync(admin, Roles.Admin);
+        if (!systemRoleAdded.Succeeded)
+        {
+            await users.RemoveClaimAsync(admin, claim);
+            return Error.Unexpected();
+        }
+
+        var cohortRoleRemoved = await users.RemoveFromRoleAsync(admin, Roles.CohortAdmin);
+        if (!cohortRoleRemoved.Succeeded)
+        {
+            await users.RemoveFromRoleAsync(admin, Roles.Admin);
+            await users.RemoveClaimAsync(admin, claim);
+            return Error.Unexpected();
+        }
+
+        return Result.Success();
+    }
+
+    public async Task<Result> DemoteSystemAdminToCohortAdminAsync(string adminId, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        if (string.Equals(currentUser.UserId, adminId, StringComparison.Ordinal))
+            return Error.Conflict("cannot_change_own_role", "You cannot change your own administrator scope.");
+
+        var admin = await users.FindByIdAsync(adminId);
+        if (admin is null || !await users.IsInRoleAsync(admin, Roles.Admin))
+            return Error.NotFound(ErrorCodes.NotFound, "The system administrator was not found.");
+
+        var claims = await users.GetClaimsAsync(admin);
+        var marker = claims.FirstOrDefault(x => x.Type == CohortSuperAdminClaimType && x.Value == "true");
+        if (marker is null)
+            return Error.Conflict("not_cohort_super_admin", "This system administrator was not promoted from a cohort administrator.");
+
+        var cohortRoleAdded = await users.AddToRoleAsync(admin, Roles.CohortAdmin);
+        if (!cohortRoleAdded.Succeeded) return Error.Unexpected();
+
+        var systemRoleRemoved = await users.RemoveFromRoleAsync(admin, Roles.Admin);
+        if (!systemRoleRemoved.Succeeded)
+        {
+            await users.RemoveFromRoleAsync(admin, Roles.CohortAdmin);
+            return Error.Unexpected();
+        }
+
+        var markerRemoved = await users.RemoveClaimAsync(admin, marker);
+        if (!markerRemoved.Succeeded)
+        {
+            await users.AddToRoleAsync(admin, Roles.Admin);
+            await users.RemoveFromRoleAsync(admin, Roles.CohortAdmin);
+            return Error.Unexpected();
+        }
+
+        return Result.Success();
+    }
+
     public async Task<Result<IReadOnlyList<UserDto>>> ListCohortAdminsAsync(CancellationToken ct)
     {
         if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
         if (currentUser.IsCohortAdmin && !currentUser.EnrollmentYear.HasValue) return Error.Forbidden();
 
         var admins = await users.GetUsersInRoleAsync(Roles.CohortAdmin);
+        var cohortScopes = admins.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+        if (currentUser.IsAdmin)
+        {
+            var systemAdmins = await users.GetUsersInRoleAsync(Roles.Admin);
+            foreach (var systemAdmin in systemAdmins)
+            {
+                if (cohortScopes.Contains(systemAdmin.Id)) continue;
+                var claims = await users.GetClaimsAsync(systemAdmin);
+                if (claims.Any(x => x.Type == CohortSuperAdminClaimType && x.Value == "true"))
+                {
+                    admins.Add(systemAdmin);
+                    cohortScopes.Add(systemAdmin.Id);
+                }
+            }
+        }
         if (currentUser.IsCohortAdmin)
             admins = admins.Where(admin => admin.EnrollmentYear == currentUser.EnrollmentYear).ToList();
         var counts = await work.Users.GetUploadCountsAsync(admins.Select(x => x.Id).ToArray(), ct);
@@ -132,7 +218,8 @@ public sealed class AdminService(
         {
             var profile = await work.Users.GetWithSpecializationAsync(admin.Id, ct);
             var user = profile ?? admin;
-            result.Add(ToDto(user, Roles.CohortAdmin, user.Specialization, counts.GetValueOrDefault(user.Id)));
+            var role = await users.IsInRoleAsync(user, Roles.Admin) ? Roles.Admin : Roles.CohortAdmin;
+            result.Add(ToDto(user, role, user.Specialization, counts.GetValueOrDefault(user.Id)));
         }
 
         return Result<IReadOnlyList<UserDto>>.Success(result);
