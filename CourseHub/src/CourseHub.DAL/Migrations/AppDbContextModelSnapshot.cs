@@ -179,6 +179,20 @@ namespace CourseHub.DAL.Migrations
                     b.ToTable("AuditLogs", (string)null);
                 });
 
+            modelBuilder.Entity("CourseHub.Domain.Entities.BlacklistedEmail", b =>
+                {
+                    b.Property<string>("NormalizedEmail")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<DateTime>("BlacklistedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("NormalizedEmail");
+
+                    b.ToTable("BlacklistedEmails", (string)null);
+                });
+
             modelBuilder.Entity("CourseHub.Domain.Entities.Resource", b =>
                 {
                     b.Property<int>("Id")

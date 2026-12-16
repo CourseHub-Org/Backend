@@ -13,6 +13,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<SubjectSpecialization> SubjectSpecializations => Set<SubjectSpecialization>();
     public DbSet<Resource> Resources => Set<Resource>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<BlacklistedEmail> BlacklistedEmails => Set<BlacklistedEmail>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
