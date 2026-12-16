@@ -44,7 +44,8 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         var errors = new Dictionary<string, string[]>();
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
         if (!string.Equals(currentUser.Role, Roles.Student, StringComparison.Ordinal)
-            && !string.Equals(currentUser.Role, Roles.Admin, StringComparison.Ordinal)) return Error.Forbidden();
+            && !string.Equals(currentUser.Role, Roles.Admin, StringComparison.Ordinal)
+            && !currentUser.IsCohortAdmin) return Error.Forbidden();
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
@@ -59,6 +60,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (errors.Count > 0) return Error.Validation(errors);
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
+        if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(request.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
 
         await using var buffer = new MemoryStream((int)Math.Min(request.Length, int.MaxValue));
         await request.Content.CopyToAsync(buffer, ct);
@@ -117,6 +119,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     {
         var resource = await work.Resources.GetByIdAsync(id, ct);
         if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
+        if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(resource.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
         var stored = resource.StoredFileName;
         work.Resources.Remove(resource);
         await work.SaveChangesAsync(ct);

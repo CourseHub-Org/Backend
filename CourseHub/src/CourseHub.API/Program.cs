@@ -99,6 +99,7 @@ public sealed class Program
             options.FallbackPolicy = new Microsoft.AspNetCore.Authorization.AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
             options.AddPolicy("StudentOnly", p => p.RequireRole(Roles.Student));
             options.AddPolicy("AdminOnly", p => p.RequireRole(Roles.Admin));
+            options.AddPolicy("CohortManagement", p => p.RequireRole(Roles.Admin, Roles.CohortAdmin));
         });
         builder.Services.AddRateLimiter(options =>
         {

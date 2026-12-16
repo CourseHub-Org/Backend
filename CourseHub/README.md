@@ -32,6 +32,9 @@ dotnet run --project src/CourseHub.API/CourseHub.API.csproj
 
 When `Database:AutoMigrate` is enabled, startup applies migrations, seeds Identity roles, and synchronizes the curriculum: General plus CS, AI, IS, and NT; 71 subjects and their specialization links. The 26 first- and second-year common subjects belong to General. Elective and project course codes listed in the curriculum manifest are removed along with associated resource records and stored files. Swagger is enabled in Development. Storage is created in `src/CourseHub.API/storage`, outside `wwwroot`.
 
+## Cohort administrators
+
+The system administrator creates cohort administrators through `POST /api/admin/cohort-admins`. Their API role is scoped as `CohortAdmin` while the profile displays `Admin`. Cohort administrators can list students and activate/deactivate accounts only within their `EnrollmentYear`; they can upload and delete resources only for subjects at the cohort's current suggested level. The suggested level advances each September based on enrollment year. System-wide subject and specialization management remains limited to the system administrator.
 ## Database migrations
 
 ```powershell

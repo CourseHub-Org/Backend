@@ -4,6 +4,7 @@ public static class Roles
 {
     public const string Student = "Student";
     public const string Admin = "Admin";
+    public const string CohortAdmin = "CohortAdmin";
 }
 
 public static class Limits

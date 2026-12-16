@@ -22,7 +22,9 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider t
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
             new Claim(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
             new Claim(JwtRegisteredClaimNames.Name, user.FullName),
-            new Claim("role", role)
+            new Claim("role", role),
+            new Claim("enrollment_year", user.EnrollmentYear?.ToString() ?? string.Empty),
+            new Claim("suggested_level", user.EnrollmentYear is null ? string.Empty : Math.Clamp((now.Month >= 9 ? now.Year : now.Year - 1) - user.EnrollmentYear.Value + 1, 1, 4).ToString())
         };
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(options.Value.Key));
         var token = new JwtSecurityToken(options.Value.Issuer, options.Value.Audience, claims, now, expiresAtUtc,

@@ -1,0 +1,27 @@
+using CourseHub.BLL.Abstractions;
+using CourseHub.BLL.DTOs.Auth;
+using CourseHub.Common;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+
+namespace CourseHub.Controllers;
+
+[ApiController]
+[Route("api/admin")]
+[Authorize(Policy = "CohortManagement")]
+public sealed class AdminController(IAdminService service) : ApiControllerBase
+{
+    [HttpPost("cohort-admins"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> CreateCohortAdmin(CreateCohortAdminRequest request, CancellationToken ct) =>
+        Handle(await service.CreateCohortAdminAsync(request, ct), user => Envelope(user, StatusCodes.Status201Created));
+
+    [HttpGet("students")]
+    public async Task<IActionResult> Students([FromQuery] short? enrollmentYear, CancellationToken ct) =>
+        Handle(await service.ListStudentsAsync(enrollmentYear, ct), students => Envelope(students));
+
+    [HttpPut("students/{studentId}/active")]
+    public async Task<IActionResult> SetStudentActive(string studentId, [FromBody] SetStudentActiveRequest request, CancellationToken ct) =>
+        Handle(await service.SetStudentActiveAsync(studentId, request.IsActive, ct));
+
+    public sealed record SetStudentActiveRequest(bool IsActive);
+}

@@ -23,7 +23,7 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
     public async Task<IActionResult> Get(int id, CancellationToken ct) =>
         Handle(await service.GetAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), dto => Envelope(dto));
 
-    [Authorize(Roles = Domain.Constants.Roles.Student + "," + Domain.Constants.Roles.Admin), EnableRateLimiting("upload"), HttpPost, RequestSizeLimit(Domain.Constants.Limits.MaxUploadRequestSizeBytes), Consumes("multipart/form-data")]
+    [Authorize(Roles = Domain.Constants.Roles.Student + "," + Domain.Constants.Roles.Admin + "," + Domain.Constants.Roles.CohortAdmin), EnableRateLimiting("upload"), HttpPost, RequestSizeLimit(Domain.Constants.Limits.MaxUploadRequestSizeBytes), Consumes("multipart/form-data")]
     public async Task<IActionResult> Upload([FromForm] UploadForm form, CancellationToken ct)
     {
         var file = form.File;
@@ -42,7 +42,7 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
             return File(download.Content, download.ContentType, canDisplayInline ? null : download.FileName, enableRangeProcessing: true);
         });
 
-    [Authorize(Policy = "AdminOnly"), HttpDelete("{id:int}")]
+    [Authorize(Policy = "CohortManagement"), HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken ct) => Handle(await service.DeleteAsync(id, ct));
 
     public sealed class UploadForm

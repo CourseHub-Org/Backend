@@ -28,6 +28,7 @@ public interface ISubjectRepository : IRepository<Subject>
     Task<IReadOnlyList<Subject>> ListAsync(SubjectFilter filter, CancellationToken ct);
     Task<bool> CodeExistsAsync(string code, int? excludeId, CancellationToken ct);
     Task<bool> HasResourcesAsync(int id, CancellationToken ct);
+    Task<bool> HasLevelAsync(int id, byte level, CancellationToken ct);
 }
 public interface IResourceRepository : IRepository<Resource>
 {
@@ -38,6 +39,9 @@ public interface IResourceRepository : IRepository<Resource>
 public interface IUserRepository
 {
     Task<bool> StudentCodeExistsAsync(string code, CancellationToken ct);
+    Task<IReadOnlyList<ApplicationUser>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
+    Task<IReadOnlyDictionary<string, int>> GetUploadCountsAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
+    Task<int> CountUploadedResourcesAsync(string userId, CancellationToken ct);
     Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct);
     Task<ApplicationUser?> FindByRefreshTokenHashAsync(string hash, CancellationToken ct);
 }

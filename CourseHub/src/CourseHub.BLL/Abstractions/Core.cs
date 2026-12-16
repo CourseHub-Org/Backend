@@ -14,6 +14,9 @@ public interface ICurrentUser
     string? Role { get; }
     bool IsAuthenticated { get; }
     bool IsAdmin { get; }
+    bool IsCohortAdmin { get; }
+    short? EnrollmentYear { get; }
+    byte? SuggestedLevel { get; }
 }
 
 public interface IFileStorage
@@ -29,6 +32,13 @@ public interface ITokenService
     string CreateAccessToken(ApplicationUser user, string role, out DateTime expiresAtUtc);
     (string Raw, string Hash) CreateRefreshToken();
     string Hash(string raw);
+}
+
+public interface IAdminService
+{
+    Task<Result<UserDto>> CreateCohortAdminAsync(CreateCohortAdminRequest request, CancellationToken ct);
+    Task<Result<IReadOnlyList<ManagedStudentDto>>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
+    Task<Result> SetStudentActiveAsync(string studentId, bool isActive, CancellationToken ct);
 }
 
 public interface IAuthService

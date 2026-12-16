@@ -1,0 +1,111 @@
+using System.ComponentModel.DataAnnotations;
+using CourseHub.BLL.Abstractions;
+using CourseHub.BLL.Abstractions.Repositories;
+using CourseHub.BLL.DTOs.Auth;
+using CourseHub.BLL.Results;
+using CourseHub.Domain.Constants;
+using CourseHub.Domain.Entities;
+using Microsoft.AspNetCore.Identity;
+
+namespace CourseHub.BLL.Services;
+
+public sealed class AdminService(
+    UserManager<ApplicationUser> users,
+    IUnitOfWork work,
+    ICurrentUser currentUser,
+    TimeProvider timeProvider) : IAdminService
+{
+    public async Task<Result<UserDto>> CreateCohortAdminAsync(CreateCohortAdminRequest request, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin) return Error.Forbidden();
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length is < 3 or > 150)
+            errors["fullName"] = ["Full name must be between 3 and 150 characters."];
+        var email = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(email) || !new EmailAddressAttribute().IsValid(email))
+            errors["email"] = ["A valid email address is required."];
+        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8)
+            errors["password"] = ["Password must contain at least 8 characters."];
+        if (string.IsNullOrWhiteSpace(request.StudentCode) || !System.Text.RegularExpressions.Regex.IsMatch(request.StudentCode, @"^\d{8}$"))
+            errors["studentCode"] = ["Student code must be exactly 8 digits."];
+        if (request.EnrollmentYear is < 2015 || request.EnrollmentYear > timeProvider.GetUtcNow().Year)
+            errors["enrollmentYear"] = ["Enrollment year is outside the accepted range."];
+        if (errors.Count > 0) return Error.Validation(errors);
+        if (await users.FindByEmailAsync(email) is not null)
+            return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists.");
+        if (await work.Users.StudentCodeExistsAsync(request.StudentCode, ct))
+            return Error.Conflict(ErrorCodes.StudentCodeTaken, "A student with this code already exists.");
+
+        var user = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            FullName = request.FullName.Trim(),
+            StudentCode = request.StudentCode,
+            EnrollmentYear = request.EnrollmentYear,
+            IsActive = true,
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+        };
+        var created = await users.CreateAsync(user, request.Password);
+        if (!created.Succeeded)
+            return Error.Validation(created.Errors.GroupBy(x => x.Code).ToDictionary(g => g.Key, g => g.Select(x => x.Description).ToArray()));
+
+        var assigned = await users.AddToRoleAsync(user, Roles.CohortAdmin);
+        if (!assigned.Succeeded)
+        {
+            await users.DeleteAsync(user);
+            return Error.Unexpected();
+        }
+
+        return ToDto(user, Roles.CohortAdmin, null);
+    }
+
+    public async Task<Result<IReadOnlyList<ManagedStudentDto>>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
+        if (currentUser.IsCohortAdmin)
+        {
+            if (!currentUser.EnrollmentYear.HasValue) return Error.Forbidden();
+            enrollmentYear = currentUser.EnrollmentYear;
+        }
+        var rows = await work.Users.ListStudentsAsync(enrollmentYear, ct);
+        var counts = await work.Users.GetUploadCountsAsync(rows.Select(x => x.Id).ToArray(), ct);
+        var now = timeProvider.GetUtcNow();
+        var currentAcademicYear = now.Month >= 9 ? now.Year : now.Year - 1;
+        IReadOnlyList<ManagedStudentDto> result = rows.Select(user =>
+        {
+            var level = Math.Clamp(currentAcademicYear - (user.EnrollmentYear ?? currentAcademicYear) + 1, 1, 4);
+            var specialization = user.Specialization is null ? null : new SpecializationSummary(
+                user.Specialization.Id, user.Specialization.Name, user.Specialization.Code);
+            return new ManagedStudentDto(user.Id, user.FullName, user.Email ?? string.Empty,
+                user.StudentCode ?? string.Empty, user.EnrollmentYear ?? 0, level, user.IsActive,
+                counts.GetValueOrDefault(user.Id), specialization);
+        }).ToArray();
+        return Result<IReadOnlyList<ManagedStudentDto>>.Success(result);
+    }
+
+    public async Task<Result> SetStudentActiveAsync(string studentId, bool isActive, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
+        var student = await users.FindByIdAsync(studentId);
+        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+            return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
+        if (currentUser.IsCohortAdmin && (!currentUser.EnrollmentYear.HasValue || student.EnrollmentYear != currentUser.EnrollmentYear))
+            return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
+        student.IsActive = isActive;
+        var result = await users.UpdateAsync(student);
+        if (!result.Succeeded) return Error.Unexpected();
+        return Result.Success();
+    }
+
+    private UserDto ToDto(ApplicationUser user, string role, Specialization? specialization)
+    {
+        var now = timeProvider.GetUtcNow();
+        int? level = user.EnrollmentYear is null ? null : Math.Clamp((now.Month >= 9 ? now.Year : now.Year - 1) - user.EnrollmentYear.Value + 1, 1, 4);
+        var spec = specialization is null ? null : new SpecializationSummary(specialization.Id, specialization.Name, specialization.Code);
+        var displayRole = role == Roles.CohortAdmin ? Roles.Admin : role;
+        var scope = role == Roles.CohortAdmin ? "Cohort" : role == Roles.Admin ? "System" : null;
+        return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole,
+            user.StudentCode, user.EnrollmentYear, level, spec, scope);
+    }
+}

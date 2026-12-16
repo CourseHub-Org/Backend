@@ -19,7 +19,7 @@ public sealed class DbSeeder(
 {
     public async Task SeedAsync(CancellationToken ct = default)
     {
-        foreach (var name in new[] { Roles.Student, Roles.Admin })
+        foreach (var name in new[] { Roles.Student, Roles.Admin, Roles.CohortAdmin })
             if (!await roles.RoleExistsAsync(name))
             {
                 var result = await roles.CreateAsync(new IdentityRole(name));

@@ -49,6 +49,7 @@ public sealed class SubjectRepository(AppDbContext db) : Repository<Subject>(db)
     public Task<bool> CodeExistsAsync(string code, int? excludeId, CancellationToken ct) =>
         Db.Subjects.AnyAsync(x => x.Code == code && (!excludeId.HasValue || x.Id != excludeId), ct);
     public Task<bool> HasResourcesAsync(int id, CancellationToken ct) => Db.Resources.AnyAsync(x => x.SubjectId == id, ct);
+    public Task<bool> HasLevelAsync(int id, byte level, CancellationToken ct) => Db.Subjects.AnyAsync(x => x.Id == id && x.SubjectSpecializations.Any(link => link.Level == level), ct);
 }
 
 public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(db), IResourceRepository
@@ -81,6 +82,24 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
 {
     private readonly AppDbContext Db = db;
     public Task<bool> StudentCodeExistsAsync(string code, CancellationToken ct) => Db.Users.AnyAsync(x => x.StudentCode == code, ct);
+    public async Task<IReadOnlyList<ApplicationUser>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct)
+    {
+        var studentRoleId = await Db.Roles.Where(x => x.NormalizedName == "STUDENT").Select(x => x.Id).FirstOrDefaultAsync(ct);
+        if (studentRoleId is null) return [];
+        var query = Db.Users.AsNoTracking().Include(x => x.Specialization)
+            .Where(x => Db.UserRoles.Any(role => role.UserId == x.Id && role.RoleId == studentRoleId));
+        if (enrollmentYear.HasValue) query = query.Where(x => x.EnrollmentYear == enrollmentYear.Value);
+        return await query.OrderBy(x => x.EnrollmentYear).ThenBy(x => x.FullName).ToListAsync(ct);
+    }
+    public async Task<IReadOnlyDictionary<string, int>> GetUploadCountsAsync(IReadOnlyCollection<string> userIds, CancellationToken ct)
+    {
+        if (userIds.Count == 0) return new Dictionary<string, int>();
+        return await Db.Resources.AsNoTracking().Where(x => userIds.Contains(x.UploadedById))
+            .GroupBy(x => x.UploadedById).Select(x => new { UserId = x.Key, Count = x.Count() })
+            .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
+    }
+    public Task<int> CountUploadedResourcesAsync(string userId, CancellationToken ct) =>
+        Db.Resources.CountAsync(x => x.UploadedById == userId, ct);
     public Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct) => Db.Users.AsNoTracking().Include(x => x.Specialization).FirstOrDefaultAsync(x => x.Id == userId, ct);
     public Task<ApplicationUser?> FindByRefreshTokenHashAsync(string hash, CancellationToken ct) =>
         (from token in Db.Set<Microsoft.AspNetCore.Identity.IdentityUserToken<string>>().AsNoTracking()
