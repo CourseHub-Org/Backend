@@ -30,7 +30,12 @@ public sealed class AdminService(
             errors["studentCode"] = ["Student code must be exactly 8 digits."];
         if (request.EnrollmentYear is < 2015 || request.EnrollmentYear > timeProvider.GetUtcNow().Year)
             errors["enrollmentYear"] = ["Enrollment year is outside the accepted range."];
+        if (request.SpecializationId <= 0)
+            errors["specializationId"] = ["A valid specialization is required."];
         if (errors.Count > 0) return Error.Validation(errors);
+        var specialization = await work.Specializations.GetByIdAsync(request.SpecializationId, ct);
+        if (specialization is null || !specialization.IsActive)
+            return Error.NotFound(ErrorCodes.SpecializationNotFound, "The selected specialization was not found.");
         if (await users.FindByEmailAsync(email) is not null)
             return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists.");
         if (await work.Users.StudentCodeExistsAsync(request.StudentCode, ct))
@@ -43,6 +48,7 @@ public sealed class AdminService(
             FullName = request.FullName.Trim(),
             StudentCode = request.StudentCode,
             EnrollmentYear = request.EnrollmentYear,
+            SpecializationId = specialization.Id,
             IsActive = true,
             CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         };
@@ -57,7 +63,24 @@ public sealed class AdminService(
             return Error.Unexpected();
         }
 
-        return ToDto(user, Roles.CohortAdmin, null);
+        return ToDto(user, Roles.CohortAdmin, specialization);
+    }
+
+    public async Task<Result<IReadOnlyList<UserDto>>> ListCohortAdminsAsync(CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin) return Error.Forbidden();
+
+        var admins = await users.GetUsersInRoleAsync(Roles.CohortAdmin);
+        var counts = await work.Users.GetUploadCountsAsync(admins.Select(x => x.Id).ToArray(), ct);
+        var result = new List<UserDto>(admins.Count);
+        foreach (var admin in admins.OrderBy(x => x.EnrollmentYear).ThenBy(x => x.FullName))
+        {
+            var profile = await work.Users.GetWithSpecializationAsync(admin.Id, ct);
+            var user = profile ?? admin;
+            result.Add(ToDto(user, Roles.CohortAdmin, user.Specialization, counts.GetValueOrDefault(user.Id)));
+        }
+
+        return Result<IReadOnlyList<UserDto>>.Success(result);
     }
 
     public async Task<Result<IReadOnlyList<ManagedStudentDto>>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct)
@@ -98,7 +121,7 @@ public sealed class AdminService(
         return Result.Success();
     }
 
-    private UserDto ToDto(ApplicationUser user, string role, Specialization? specialization)
+    private UserDto ToDto(ApplicationUser user, string role, Specialization? specialization, int uploadedFileCount = 0)
     {
         var now = timeProvider.GetUtcNow();
         int? level = user.EnrollmentYear is null ? null : Math.Clamp((now.Month >= 9 ? now.Year : now.Year - 1) - user.EnrollmentYear.Value + 1, 1, 4);
@@ -106,6 +129,6 @@ public sealed class AdminService(
         var displayRole = role == Roles.CohortAdmin ? Roles.Admin : role;
         var scope = role == Roles.CohortAdmin ? "Cohort" : role == Roles.Admin ? "System" : null;
         return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole,
-            user.StudentCode, user.EnrollmentYear, level, spec, scope);
+            user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadedFileCount);
     }
 }

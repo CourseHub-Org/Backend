@@ -37,6 +37,7 @@ public interface ITokenService
 public interface IAdminService
 {
     Task<Result<UserDto>> CreateCohortAdminAsync(CreateCohortAdminRequest request, CancellationToken ct);
+    Task<Result<IReadOnlyList<UserDto>>> ListCohortAdminsAsync(CancellationToken ct);
     Task<Result<IReadOnlyList<ManagedStudentDto>>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
     Task<Result> SetStudentActiveAsync(string studentId, bool isActive, CancellationToken ct);
 }
