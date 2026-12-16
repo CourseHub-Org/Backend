@@ -56,7 +56,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
         if (request.AcademicYear is short uploadYear && !IsValidAcademicYear(uploadYear)) errors["academicYear"] = ["Enter a four-digit academic year between 2000 and next year."];
         if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF, HTML, or image file is required.", ErrorType.Validation);
-        if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 50 MiB per-file limit.", ErrorType.PayloadTooLarge);
+        if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
         var currentUploadBytes = await work.Resources.SumFileSizesByUploaderAsync(currentUser.UserId, ct);
         if (currentUploadBytes + request.Length > Limits.MaxUserUploadBytes)
             return new Error(ErrorCodes.FileTooLarge, "Your account upload quota is 50 MiB. Delete an uploaded file to free space.", ErrorType.PayloadTooLarge);
@@ -77,7 +77,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         await using var buffer = new MemoryStream((int)Math.Min(request.Length, int.MaxValue));
         await request.Content.CopyToAsync(buffer, ct);
         var bytes = buffer.ToArray();
-        if (bytes.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 50 MiB per-file limit.", ErrorType.PayloadTooLarge);
+        if (bytes.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
         if (currentUploadBytes + bytes.LongLength > Limits.MaxUserUploadBytes)
             return new Error(ErrorCodes.FileTooLarge, "Your account upload quota is 50 MiB. Delete an uploaded file to free space.", ErrorType.PayloadTooLarge);
         if (isPdf && (bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)))

@@ -10,8 +10,8 @@ public static class Roles
 public static class Limits
 {
     public const int StudentCodeLength = 8;
-    public const long MaxFileSizeBytes = 50 * 1024 * 1024;
-    public const long MaxUploadRequestSizeBytes = 51 * 1024 * 1024;
+    public const long MaxFileSizeBytes = 3 * 1024 * 1024;
+    public const long MaxUploadRequestSizeBytes = 4 * 1024 * 1024;
     public const long MaxUserUploadBytes = 50 * 1024 * 1024;
     public const int MaxPageSize = 50;
 }
