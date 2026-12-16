@@ -69,15 +69,86 @@ public sealed class AuthService(
         var check = await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (check.IsLockedOut) return new Error(ErrorCodes.LockedOut, "Too many failed attempts. Try again later.", ErrorType.Locked);
         if (!check.Succeeded) return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
-        var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
-        var pair = tokens.CreateRefreshToken();
-        var refreshExpiry = timeProvider.GetUtcNow().AddDays(jwt.Value.RefreshTokenDays).UtcDateTime;
-        await StoreRefreshAsync(user, pair.Hash, refreshExpiry);
-        var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
-        var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
         logger.LogInformation("User {UserId} logged in from {Ip}", user.Id, ip);
-        var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
-        return Session(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, uploadCount);
+        return await CreateSessionAsync(user, ct);
+    }
+
+    public async Task<Result<GoogleSignInOutcome>> GoogleLoginAsync(GoogleIdentity identity, string? ip, CancellationToken ct)
+    {
+        var user = await users.FindByLoginAsync("Google", identity.Subject);
+        if (user is null)
+        {
+            user = await users.FindByEmailAsync(identity.Email);
+            if (user is not null)
+            {
+                var linked = await users.AddLoginAsync(user, new UserLoginInfo("Google", identity.Subject, "Google"));
+                if (!linked.Succeeded)
+                    return Error.Conflict(ErrorCodes.EmailTaken, "This Google account could not be linked to the existing account.");
+            }
+        }
+
+        if (user is null)
+            return GoogleSignInOutcomeResult(new GoogleSignInOutcome(true, identity.Email, identity.FullName, null));
+        if (!user.IsActive) return Error.Forbidden(ErrorCodes.AccountDisabled, "This account is disabled.");
+
+        logger.LogInformation("User {UserId} signed in with Google from {Ip}", user.Id, ip);
+        var session = await CreateSessionAsync(user, ct);
+        return GoogleSignInOutcomeResult(new GoogleSignInOutcome(false, null, null, session));
+    }
+
+    public async Task<Result<AuthSession>> CompleteGoogleRegistrationAsync(GoogleIdentity identity, GoogleStudentProfileRequest request, string? ip, CancellationToken ct)
+    {
+        var validation = await registerValidator.ValidateAsync(new RegisterRequest(
+            identity.FullName, identity.Email, "GoogleLoginA1", request.StudentCode,
+            request.EnrollmentYear, request.SpecializationId), ct);
+        if (!validation.IsValid) return Error.Validation(Details(validation.Errors));
+
+        var existingLogin = await users.FindByLoginAsync("Google", identity.Subject);
+        if (existingLogin is not null)
+        {
+            if (!existingLogin.IsActive) return Error.Forbidden(ErrorCodes.AccountDisabled, "This account is disabled.");
+            return await CreateSessionAsync(existingLogin, ct);
+        }
+        if (await users.FindByEmailAsync(identity.Email) is not null)
+            return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists. Sign in with Google to connect it.");
+        if (await unitOfWork.Users.StudentCodeExistsAsync(request.StudentCode, ct))
+            return Error.Conflict(ErrorCodes.StudentCodeTaken, "A student with this code already exists.");
+        var specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId, ct);
+        if (specialization is null || !specialization.IsActive)
+            return Error.NotFound(ErrorCodes.SpecializationNotFound, "The selected specialization was not found.");
+
+        var user = new ApplicationUser
+        {
+            UserName = identity.Email,
+            Email = identity.Email,
+            EmailConfirmed = true,
+            FullName = identity.FullName.Trim(),
+            StudentCode = request.StudentCode.Trim(),
+            EnrollmentYear = request.EnrollmentYear,
+            SpecializationId = specialization.Id,
+            IsActive = true,
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+        };
+        var created = await users.CreateAsync(user);
+        if (!created.Succeeded) return Error.Validation(IdentityDetails(created));
+
+        var linked = await users.AddLoginAsync(user, new UserLoginInfo("Google", identity.Subject, "Google"));
+        if (!linked.Succeeded)
+        {
+            await users.DeleteAsync(user);
+            return Error.Conflict(ErrorCodes.EmailTaken, "This Google account could not be linked.");
+        }
+
+        var assigned = await users.AddToRoleAsync(user, Domain.Constants.Roles.Student);
+        if (!assigned.Succeeded)
+        {
+            await users.DeleteAsync(user);
+            logger.LogError("Could not assign Student role to Google user {UserId}", user.Id);
+            return Error.Unexpected();
+        }
+
+        logger.LogInformation("User {UserId} registered with Google from {Ip}", user.Id, ip);
+        return await CreateSessionAsync(user, ct);
     }
 
     public async Task<Result<AuthSession>> RefreshAsync(string? rawToken, CancellationToken ct)
@@ -122,7 +193,9 @@ public sealed class AuthService(
         var user = await users.FindByIdAsync(userId);
         if (user is null) return Error.NotFound(ErrorCodes.NotFound, "The account was not found.");
 
-        var changed = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+        var changed = await users.HasPasswordAsync(user)
+            ? await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword)
+            : await users.AddPasswordAsync(user, request.NewPassword);
         return changed.Succeeded ? Result.Success() : Error.Validation(IdentityDetails(changed));
     }
 
@@ -146,13 +219,28 @@ public sealed class AuthService(
     private AuthSession Session(ApplicationUser user, string role, Specialization? specialization, string access, DateTime accessExpiry, string refresh, DateTime refreshExpiry, int uploadCount) =>
         new(new AuthResponse(access, accessExpiry, ToDto(user, role, specialization, timeProvider.GetUtcNow(), uploadCount)), refresh, refreshExpiry);
 
+    private async Task<AuthSession> CreateSessionAsync(ApplicationUser user, CancellationToken ct)
+    {
+        var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
+        var pair = tokens.CreateRefreshToken();
+        var refreshExpiry = timeProvider.GetUtcNow().AddDays(jwt.Value.RefreshTokenDays).UtcDateTime;
+        await StoreRefreshAsync(user, pair.Hash, refreshExpiry);
+        var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
+        var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
+        var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
+        return Session(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, uploadCount);
+    }
+
+    private static Result<GoogleSignInOutcome> GoogleSignInOutcomeResult(GoogleSignInOutcome outcome) =>
+        Result<GoogleSignInOutcome>.Success(outcome);
+
     private static UserDto ToDto(ApplicationUser user, string role, Specialization? specialization, DateTimeOffset now, int uploadCount = 0)
     {
         int? level = user.EnrollmentYear is null ? null : Math.Clamp((now.Month >= 9 ? now.Year : now.Year - 1) - user.EnrollmentYear.Value + 1, 1, 4);
         var spec = specialization is null ? null : new SpecializationSummary(specialization.Id, specialization.Name, specialization.Code);
         var displayRole = role == Domain.Constants.Roles.CohortAdmin ? Domain.Constants.Roles.Admin : role;
         var scope = role == Domain.Constants.Roles.CohortAdmin ? "Cohort" : role == Domain.Constants.Roles.Admin ? "System" : null;
-        return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole, user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadCount);
+        return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole, user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadCount, user.PasswordHash is not null);
     }
 
     private static IReadOnlyDictionary<string, string[]> Details(IEnumerable<FluentValidation.Results.ValidationFailure> failures) =>

@@ -48,6 +48,8 @@ The refresh token hash and expiry are saved through ASP.NET Identity's built-in 
 
 Use User Secrets for local development and environment variables or deployment secrets outside Development. Common settings use ASP.NET configuration names such as `ConnectionStrings__DefaultConnection`, `Jwt__Key`, `SeedAdmin__Email`, and `SeedAdmin__Password`. Set `Cors__AllowedOrigins__0` when the frontend origin is known; cross-origin requests are denied when the list is empty.
 
+Google sign-in uses Google Identity Services. Create a **Web application** OAuth client in Google Cloud, add the deployed GitHub Pages URL and local development origin to Authorized JavaScript origins, then set the same public client ID in the frontend (`window.CH_GOOGLE_CLIENT_ID`) and backend (`Google__ClientId`). The API validates the Google ID token's signature and audience. New students complete their student code, enrollment year, and specialization after choosing Google. No Google client secret is used in this ID-token flow.
+
 
 
 

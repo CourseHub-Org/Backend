@@ -4,6 +4,7 @@ using CourseHub.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Google.Apis.Auth;
 
 namespace CourseHub.Controllers;
 
@@ -21,6 +22,40 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct)
     {
         var result = await auth.LoginAsync(request, HttpContext.Connection.RemoteIpAddress?.ToString(), ct);
+        return Handle(result, session =>
+        {
+            WriteCookie(session.RefreshToken, session.RefreshExpiresAtUtc);
+            return Envelope(session.Response);
+        });
+    }
+
+    [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("google")]
+    public async Task<IActionResult> GoogleLogin(GoogleSignInRequest request, CancellationToken ct)
+    {
+        if (!IsGoogleConfigured()) return GoogleNotConfigured();
+        var identity = await ValidateGoogleIdentityAsync(request.IdToken);
+        if (identity is null) return InvalidGoogleToken();
+
+        return Handle(await auth.GoogleLoginAsync(identity, HttpContext.Connection.RemoteIpAddress?.ToString(), ct), outcome =>
+        {
+            if (outcome.RegistrationRequired)
+                return Envelope(new { registrationRequired = true, email = outcome.Email, fullName = outcome.FullName });
+
+            WriteCookie(outcome.Session!.RefreshToken, outcome.Session.RefreshExpiresAtUtc);
+            return Envelope(outcome.Session.Response);
+        });
+    }
+
+    [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("google/register")]
+    public async Task<IActionResult> CompleteGoogleRegistration(GoogleStudentRegistrationRequest request, CancellationToken ct)
+    {
+        if (!IsGoogleConfigured()) return GoogleNotConfigured();
+        var identity = await ValidateGoogleIdentityAsync(request.IdToken);
+        if (identity is null) return InvalidGoogleToken();
+
+        var result = await auth.CompleteGoogleRegistrationAsync(identity,
+            new GoogleStudentProfileRequest(request.StudentCode, request.EnrollmentYear, request.SpecializationId),
+            HttpContext.Connection.RemoteIpAddress?.ToString(), ct);
         return Handle(result, session =>
         {
             WriteCookie(session.RefreshToken, session.RefreshExpiresAtUtc);
@@ -54,6 +89,38 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
     [Authorize, HttpGet("me")]
     public async Task<IActionResult> Me(CancellationToken ct) =>
         Handle(await auth.MeAsync(currentUser.UserId!, ct), user => Envelope(user));
+
+    private async Task<GoogleIdentity?> ValidateGoogleIdentityAsync(string idToken)
+    {
+        var clientId = configuration["Google:ClientId"];
+        if (string.IsNullOrWhiteSpace(clientId) || string.IsNullOrWhiteSpace(idToken)) return null;
+
+        try
+        {
+            var payload = await GoogleJsonWebSignature.ValidateAsync(idToken,
+                new GoogleJsonWebSignature.ValidationSettings { Audience = [clientId] });
+            var email = payload.Email?.Trim().ToLowerInvariant();
+            var isAuthoritativeEmail = email?.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase) == true
+                || !string.IsNullOrWhiteSpace(payload.HostedDomain);
+            if (string.IsNullOrWhiteSpace(payload.Subject) || string.IsNullOrWhiteSpace(email)
+                || !payload.EmailVerified || !isAuthoritativeEmail) return null;
+
+            var fullName = string.IsNullOrWhiteSpace(payload.Name) ? email.Split('@')[0] : payload.Name.Trim();
+            return new GoogleIdentity(payload.Subject, email, fullName);
+        }
+        catch (InvalidJwtException)
+        {
+            return null;
+        }
+    }
+
+    private bool IsGoogleConfigured() => !string.IsNullOrWhiteSpace(configuration["Google:ClientId"]);
+
+    private IActionResult GoogleNotConfigured() => StatusCode(StatusCodes.Status503ServiceUnavailable,
+        new ApiResponse<object>(false, null, new ApiError("google_not_configured", "Google sign-in is not configured."), HttpContext.TraceIdentifier));
+
+    private IActionResult InvalidGoogleToken() => StatusCode(StatusCodes.Status401Unauthorized,
+        new ApiResponse<object>(false, null, new ApiError("google_token_invalid", "Google sign-in could not be verified."), HttpContext.TraceIdentifier));
 
     private void WriteCookie(string token, DateTime expires) => Response.Cookies.Append(CookieName, token, new CookieOptions
     {
