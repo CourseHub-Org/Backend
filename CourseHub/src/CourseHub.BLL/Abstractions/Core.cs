@@ -51,6 +51,11 @@ public interface IAdminService
     Task<Result> DeleteStudentAsync(string studentId, CancellationToken ct);
 }
 
+public interface IProfileService
+{
+    Task<Result<PublicProfileDto>> GetAsync(string userId, CancellationToken ct);
+}
+
 public interface IAuthService
 {
     Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, CancellationToken ct);

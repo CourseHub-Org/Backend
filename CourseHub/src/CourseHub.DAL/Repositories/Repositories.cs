@@ -59,6 +59,9 @@ public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(d
     public Task<Resource?> GetTrackedAsync(int id, CancellationToken ct) => Db.Resources.Include(x => x.Subject).FirstOrDefaultAsync(x => x.Id == id, ct);
     public async Task<IReadOnlyList<Resource>> ListByUploaderAsync(string userId, CancellationToken ct) =>
         await Db.Resources.Where(x => x.UploadedById == userId).ToListAsync(ct);
+    public async Task<IReadOnlyList<Resource>> ListByUploaderWithDetailsAsync(string userId, CancellationToken ct) =>
+        await Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy)
+            .Where(x => x.UploadedById == userId && x.Subject.IsActive).OrderByDescending(x => x.UploadedAt).ToListAsync(ct);
     public async Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria c, CancellationToken ct)
     {
         var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).AsQueryable();

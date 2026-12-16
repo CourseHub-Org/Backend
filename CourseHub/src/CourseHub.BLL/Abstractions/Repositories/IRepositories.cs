@@ -35,6 +35,7 @@ public interface IResourceRepository : IRepository<Resource>
     Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct);
     Task<Resource?> GetTrackedAsync(int id, CancellationToken ct);
     Task<IReadOnlyList<Resource>> ListByUploaderAsync(string userId, CancellationToken ct);
+    Task<IReadOnlyList<Resource>> ListByUploaderWithDetailsAsync(string userId, CancellationToken ct);
     Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria criteria, CancellationToken ct);
     Task<bool> HashExistsAsync(int subjectId, string hash, CancellationToken ct, int? excludeResourceId = null);
 }
