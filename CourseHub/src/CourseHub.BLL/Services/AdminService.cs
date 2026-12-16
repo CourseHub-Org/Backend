@@ -95,6 +95,29 @@ public sealed class AdminService(
         return ToDto(profile ?? student, Roles.CohortAdmin, profile?.Specialization ?? student.Specialization);
     }
 
+    public async Task<Result> DemoteCohortAdminAsync(string adminId, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        var admin = await users.FindByIdAsync(adminId);
+        if (admin is null || !await users.IsInRoleAsync(admin, Roles.CohortAdmin))
+            return Error.NotFound(ErrorCodes.NotFound, "The cohort administrator was not found.");
+
+        var addedStudentRole = false;
+        if (!await users.IsInRoleAsync(admin, Roles.Student))
+        {
+            var added = await users.AddToRoleAsync(admin, Roles.Student);
+            if (!added.Succeeded) return Error.Unexpected();
+            addedStudentRole = true;
+        }
+        var removed = await users.RemoveFromRoleAsync(admin, Roles.CohortAdmin);
+        if (!removed.Succeeded)
+        {
+            if (addedStudentRole) await users.RemoveFromRoleAsync(admin, Roles.Student);
+            return Error.Unexpected();
+        }
+        return Result.Success();
+    }
+
     public async Task<Result<IReadOnlyList<UserDto>>> ListCohortAdminsAsync(CancellationToken ct)
     {
         if (!currentUser.IsAdmin) return Error.Forbidden();

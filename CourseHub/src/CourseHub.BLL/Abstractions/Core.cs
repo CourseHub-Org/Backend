@@ -43,6 +43,7 @@ public interface IAdminService
 {
     Task<Result<UserDto>> CreateCohortAdminAsync(CreateCohortAdminRequest request, CancellationToken ct);
     Task<Result<UserDto>> PromoteStudentToCohortAdminAsync(PromoteCohortAdminRequest request, CancellationToken ct);
+    Task<Result> DemoteCohortAdminAsync(string adminId, CancellationToken ct);
     Task<Result<IReadOnlyList<UserDto>>> ListCohortAdminsAsync(CancellationToken ct);
     Task<Result<IReadOnlyList<ManagedStudentDto>>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
     Task<Result<ManagedStudentDto>> GetStudentAsync(string studentId, CancellationToken ct);
