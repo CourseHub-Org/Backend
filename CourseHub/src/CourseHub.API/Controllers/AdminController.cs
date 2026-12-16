@@ -23,6 +23,10 @@ public sealed class AdminController(IAdminService service) : ApiControllerBase
     public async Task<IActionResult> CohortAdmins(CancellationToken ct) =>
         Handle(await service.ListCohortAdminsAsync(ct), admins => Envelope(admins));
 
+    [HttpPost("cohort-admins/{adminId}/demote"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> DemoteCohortAdmin(string adminId, CancellationToken ct) =>
+        Handle(await service.DemoteCohortAdminAsync(adminId, ct));
+
     [HttpGet("students")]
     public async Task<IActionResult> Students([FromQuery] short? enrollmentYear, CancellationToken ct) =>
         Handle(await service.ListStudentsAsync(enrollmentYear, ct), students => Envelope(students));
@@ -34,6 +38,10 @@ public sealed class AdminController(IAdminService service) : ApiControllerBase
     [HttpPut("students/{studentId}/active")]
     public async Task<IActionResult> SetStudentActive(string studentId, [FromBody] SetStudentActiveRequest request, CancellationToken ct) =>
         Handle(await service.SetStudentActiveAsync(studentId, request.IsActive, ct));
+
+    [HttpDelete("students/{studentId}"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> DeleteStudent(string studentId, CancellationToken ct) =>
+        Handle(await service.DeleteStudentAsync(studentId, ct));
 
     public sealed record SetStudentActiveRequest(bool IsActive);
 }

@@ -37,13 +37,18 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
     public async Task<IActionResult> Download(int id, [FromQuery] bool inline = false, CancellationToken ct = default) =>
         Handle(await service.DownloadAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), download =>
         {
-            var canDisplayInline = inline && string.Equals(download.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase);
+            var canDisplayInline = inline && (string.Equals(download.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase)
+                || download.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase));
             if (canDisplayInline) Response.Headers.ContentDisposition = $"inline; filename*=UTF-8''{Uri.EscapeDataString(download.FileName)}";
             return File(download.Content, download.ContentType, canDisplayInline ? null : download.FileName, enableRangeProcessing: true);
         });
 
     [Authorize(Policy = "CohortManagement"), HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken ct) => Handle(await service.DeleteAsync(id, ct));
+
+    [Authorize(Policy = "CohortManagement"), HttpPut("{id:int}")]
+    public async Task<IActionResult> UpdateMetadata(int id, [FromBody] ResourceMetadataUpdate request, CancellationToken ct) =>
+        Handle(await service.UpdateMetadataAsync(id, request, ct), dto => Envelope(dto));
 
     public sealed class UploadForm
     {

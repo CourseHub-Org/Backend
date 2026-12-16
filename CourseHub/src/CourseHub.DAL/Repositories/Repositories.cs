@@ -56,6 +56,9 @@ public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(d
 {
     public Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct) =>
         Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).FirstOrDefaultAsync(x => x.Id == id, ct);
+    public Task<Resource?> GetTrackedAsync(int id, CancellationToken ct) => Db.Resources.Include(x => x.Subject).FirstOrDefaultAsync(x => x.Id == id, ct);
+    public async Task<IReadOnlyList<Resource>> ListByUploaderAsync(string userId, CancellationToken ct) =>
+        await Db.Resources.Where(x => x.UploadedById == userId).ToListAsync(ct);
     public async Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria c, CancellationToken ct)
     {
         var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).AsQueryable();
@@ -74,8 +77,8 @@ public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(d
         var items = await query.Skip((c.Page - 1) * c.PageSize).Take(c.PageSize).ToListAsync(ct);
         return new PagedResult<Resource>(items, c.Page, c.PageSize, count, (int)Math.Ceiling(count / (double)c.PageSize), count == 0 && !string.IsNullOrWhiteSpace(c.Query) ? "No resources match your search." : null);
     }
-    public Task<bool> HashExistsAsync(int subjectId, string hash, CancellationToken ct) =>
-        Db.Resources.AnyAsync(x => x.SubjectId == subjectId && x.ContentHash == hash, ct);
+    public Task<bool> HashExistsAsync(int subjectId, string hash, CancellationToken ct, int? excludeResourceId = null) =>
+        Db.Resources.AnyAsync(x => x.SubjectId == subjectId && x.ContentHash == hash && (!excludeResourceId.HasValue || x.Id != excludeResourceId), ct);
 }
 
 public sealed class UserRepository(AppDbContext db) : IUserRepository

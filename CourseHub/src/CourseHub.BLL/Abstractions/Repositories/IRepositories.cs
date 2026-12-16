@@ -33,8 +33,10 @@ public interface ISubjectRepository : IRepository<Subject>
 public interface IResourceRepository : IRepository<Resource>
 {
     Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct);
+    Task<Resource?> GetTrackedAsync(int id, CancellationToken ct);
+    Task<IReadOnlyList<Resource>> ListByUploaderAsync(string userId, CancellationToken ct);
     Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria criteria, CancellationToken ct);
-    Task<bool> HashExistsAsync(int subjectId, string hash, CancellationToken ct);
+    Task<bool> HashExistsAsync(int subjectId, string hash, CancellationToken ct, int? excludeResourceId = null);
 }
 public interface IUserRepository
 {
@@ -53,6 +55,12 @@ public interface IUnitOfWork
     IResourceRepository Resources { get; }
     IUserRepository Users { get; }
     Task<int> SaveChangesAsync(CancellationToken ct);
+    Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct);
+}
+
+public interface IUnitOfWorkTransaction : IAsyncDisposable
+{
+    Task CommitAsync(CancellationToken ct);
 }
 
 
