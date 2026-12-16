@@ -83,6 +83,24 @@ public sealed class Program
             };
             options.Events = new JwtBearerEvents
             {
+                OnTokenValidated = async context =>
+                {
+                    var userId = context.Principal?.FindFirst("sub")?.Value;
+                    var tokenStamp = context.Principal?.FindFirst("sst")?.Value;
+                    if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(tokenStamp))
+                    {
+                        context.Fail("The session is no longer valid.");
+                        return;
+                    }
+
+                    var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
+                    var account = await db.Users.AsNoTracking()
+                        .Where(user => user.Id == userId)
+                        .Select(user => new { user.IsActive, user.SecurityStamp })
+                        .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
+                    if (account is null || !account.IsActive || !string.Equals(account.SecurityStamp, tokenStamp, StringComparison.Ordinal))
+                        context.Fail("The session is no longer valid.");
+                },
                 OnChallenge = async context =>
                 {
                     context.HandleResponse(); context.Response.StatusCode = 401; context.Response.ContentType = "application/json";

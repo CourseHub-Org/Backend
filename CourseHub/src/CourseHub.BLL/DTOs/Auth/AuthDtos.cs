@@ -1,7 +1,7 @@
 namespace CourseHub.BLL.DTOs.Auth;
 
 public sealed record RegisterRequest(string FullName, string Email, string Password, string StudentCode, short EnrollmentYear, int SpecializationId);
-public sealed record RegistrationEmailCodeRequest(string Email, string Code);
+public sealed record RegistrationEmailCodeRequest(string Email, string Code, string Password);
 public sealed record RegistrationEmailRequest(string Email);
 public sealed record RegistrationEmailCodeResponse(string Email, int ExpiresInSeconds);
 public sealed record LoginRequest(string Email, string Password);

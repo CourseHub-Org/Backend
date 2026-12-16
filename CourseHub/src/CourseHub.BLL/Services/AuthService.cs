@@ -10,6 +10,7 @@ using FluentValidation;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using CourseHub.BLL.Validators;
 
 namespace CourseHub.BLL.Services;
 
@@ -31,9 +32,6 @@ public sealed class AuthService(
     private const int RegistrationOtpLifetimeSeconds = 600;
     private const int RegistrationOtpMaxAttempts = 5;
 
-    private static bool IsGmailAddress(string? email) =>
-        !string.IsNullOrWhiteSpace(email) && email.Trim().EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase);
-
     public async Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, CancellationToken ct)
     {
         var validation = await registerValidator.ValidateAsync(request, ct);
@@ -44,6 +42,11 @@ public sealed class AuthService(
         {
             if (existingUser.EmailConfirmed)
                 return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists.");
+            if (await users.HasPasswordAsync(existingUser))
+            {
+                var removedPassword = await users.RemovePasswordAsync(existingUser);
+                if (!removedPassword.Succeeded) return Error.Unexpected();
+            }
             return await IssueRegistrationCodeAsync(existingUser, ct);
         }
         if (await unitOfWork.Users.StudentCodeExistsAsync(request.StudentCode, ct))
@@ -58,7 +61,8 @@ public sealed class AuthService(
             EnrollmentYear = request.EnrollmentYear, SpecializationId = specialization.Id,
             IsActive = true, CreatedAt = timeProvider.GetUtcNow().UtcDateTime
         };
-        var created = await users.CreateAsync(user, request.Password);
+        // Do not persist a password before the owner proves control of the email.
+        var created = await users.CreateAsync(user);
         if (!created.Succeeded) return Error.Validation(IdentityDetails(created));
         var assigned = await users.AddToRoleAsync(user, Domain.Constants.Roles.Student);
         if (!assigned.Succeeded)
@@ -73,8 +77,8 @@ public sealed class AuthService(
     public async Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, CancellationToken ct)
     {
         var email = request.Email.Trim().ToLowerInvariant();
-        if (!IsGmailAddress(email))
-            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Email must end with @gmail.com."] });
+        if (!GmailAddress.IsValid(email))
+            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Enter a valid Gmail address, such as name@gmail.com."] });
         var user = await users.FindByEmailAsync(email);
         if (user is null || user.EmailConfirmed)
             return new RegistrationEmailCodeResponse(email, RegistrationOtpLifetimeSeconds);
@@ -83,11 +87,13 @@ public sealed class AuthService(
 
     public async Task<Result<AuthSession>> VerifyRegistrationEmailAsync(RegistrationEmailCodeRequest request, CancellationToken ct)
     {
-        if (request.Code.Length != 6 || request.Code.Any(character => !char.IsAsciiDigit(character)))
+        if (request.Code is null || request.Code.Length != 6 || request.Code.Any(character => !char.IsAsciiDigit(character)))
             return Error.Validation(new Dictionary<string, string[]> { ["code"] = ["Enter the 6-digit verification code."] });
         var email = request.Email.Trim().ToLowerInvariant();
-        if (!IsGmailAddress(email))
-            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Email must end with @gmail.com."] });
+        if (!GmailAddress.IsValid(email))
+            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Enter a valid Gmail address, such as name@gmail.com."] });
+        if (string.IsNullOrWhiteSpace(request.Password))
+            return Error.Validation(new Dictionary<string, string[]> { ["password"] = ["Enter a password for your account."] });
         var user = await users.FindByEmailAsync(email);
         if (user is null || user.EmailConfirmed)
             return Error.Unauthorized("registration_otp_invalid", "The verification code is invalid or expired.");
@@ -109,6 +115,14 @@ public sealed class AuthService(
             if (!saved.Succeeded) return Error.Unexpected();
             return Error.Unauthorized("registration_otp_invalid", "The verification code is incorrect.");
         }
+
+        if (await users.HasPasswordAsync(user))
+        {
+            var removedPassword = await users.RemovePasswordAsync(user);
+            if (!removedPassword.Succeeded) return Error.Unexpected();
+        }
+        var passwordResult = await users.AddPasswordAsync(user, request.Password);
+        if (!passwordResult.Succeeded) return Error.Validation(IdentityDetails(passwordResult));
 
         user.EmailConfirmed = true;
         var confirmed = await users.UpdateAsync(user);
@@ -157,7 +171,7 @@ public sealed class AuthService(
         var check = await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (check.IsLockedOut) return new Error(ErrorCodes.LockedOut, "Too many failed attempts. Try again later.", ErrorType.Locked);
         if (!check.Succeeded) return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
-        if (!IsGmailAddress(user.Email) &&
+        if (!GmailAddress.IsValid(user.Email) &&
             (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.CohortAdmin)))
             return Error.Forbidden("gmail_required", "Student and cohort administrator accounts must use a @gmail.com address.");
         if (!user.EmailConfirmed && await users.IsInRoleAsync(user, Domain.Constants.Roles.Student))
@@ -179,6 +193,11 @@ public sealed class AuthService(
                     return Error.Conflict(ErrorCodes.EmailTaken, "This Google account could not be linked to the existing account.");
                 if (!user.EmailConfirmed)
                 {
+                    if (await users.HasPasswordAsync(user))
+                    {
+                        var removedPassword = await users.RemovePasswordAsync(user);
+                        if (!removedPassword.Succeeded) return Error.Unexpected();
+                    }
                     user.EmailConfirmed = true;
                     var confirmed = await users.UpdateAsync(user);
                     if (!confirmed.Succeeded) return Error.Unexpected();
@@ -187,12 +206,12 @@ public sealed class AuthService(
             }
         }
 
-        if (user is null && !IsGmailAddress(identity.Email))
+        if (user is null && !GmailAddress.IsValid(identity.Email))
             return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Google registration requires a @gmail.com address."] });
         if (user is null)
             return GoogleSignInOutcomeResult(new GoogleSignInOutcome(true, identity.Email, identity.FullName, null));
         if (!user.IsActive) return Error.Forbidden(ErrorCodes.AccountDisabled, "This account is disabled.");
-        if (!IsGmailAddress(user.Email) &&
+        if (!GmailAddress.IsValid(user.Email) &&
             (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.CohortAdmin)))
             return Error.Forbidden("gmail_required", "Student and cohort administrator accounts must use a @gmail.com address.");
 
@@ -262,6 +281,11 @@ public sealed class AuthService(
         var hash = tokens.Hash(rawToken);
         var user = await unitOfWork.Users.FindByRefreshTokenHashAsync(hash, ct);
         if (user is null) return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is invalid.");
+        if (!user.IsActive)
+        {
+            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
+            return Error.Unauthorized(ErrorCodes.AccountDisabled, "This account is disabled.");
+        }
         var stored = await users.GetAuthenticationTokenAsync(user, TokenProvider, TokenName);
         var parts = stored?.Split('|');
         if (parts is null || parts.Length < 2) return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is invalid.");
@@ -289,7 +313,11 @@ public sealed class AuthService(
     public async Task<Result> LogoutAsync(string userId, CancellationToken ct)
     {
         var user = await users.FindByIdAsync(userId);
-        if (user is not null) await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
+        if (user is not null)
+        {
+            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
+            await users.UpdateSecurityStampAsync(user);
+        }
         return Result.Success();
     }
 
@@ -301,7 +329,10 @@ public sealed class AuthService(
         var changed = await users.HasPasswordAsync(user)
             ? await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword)
             : await users.AddPasswordAsync(user, request.NewPassword);
-        return changed.Succeeded ? Result.Success() : Error.Validation(IdentityDetails(changed));
+        if (!changed.Succeeded) return Error.Validation(IdentityDetails(changed));
+        await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
+        await users.UpdateSecurityStampAsync(user);
+        return Result.Success();
     }
 
     public async Task<Result<UserDto>> MeAsync(string userId, CancellationToken ct)
