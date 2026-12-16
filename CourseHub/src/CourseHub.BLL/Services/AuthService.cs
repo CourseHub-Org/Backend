@@ -268,7 +268,7 @@ public sealed class AuthService(
         var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
         var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
         var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
-        return Session(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, uploadCount);
+        return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, uploadCount);
     }
 
     public async Task<Result> LogoutAsync(string userId, CancellationToken ct)
@@ -295,7 +295,8 @@ public sealed class AuthService(
         if (user is null) return Error.NotFound(ErrorCodes.NotFound, "The account was not found.");
         var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
         var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
-        return ToDto(user, role, user.Specialization, timeProvider.GetUtcNow(), uploadCount);
+        var isGoogleAccount = await IsGoogleAccountAsync(user);
+        return ToDto(user, role, user.Specialization, timeProvider.GetUtcNow(), uploadCount, isGoogleAccount);
     }
 
     private async Task StoreRefreshAsync(ApplicationUser user, string hash, DateTime expiresAtUtc, string? previousHash = null)
@@ -306,8 +307,14 @@ public sealed class AuthService(
         if (!result.Succeeded) throw new InvalidOperationException("Identity could not persist the refresh token.");
     }
 
-    private AuthSession Session(ApplicationUser user, string role, Specialization? specialization, string access, DateTime accessExpiry, string refresh, DateTime refreshExpiry, int uploadCount) =>
-        new(new AuthResponse(access, accessExpiry, ToDto(user, role, specialization, timeProvider.GetUtcNow(), uploadCount)), refresh, refreshExpiry);
+    private async Task<AuthSession> SessionAsync(ApplicationUser user, string role, Specialization? specialization, string access, DateTime accessExpiry, string refresh, DateTime refreshExpiry, int uploadCount)
+    {
+        var isGoogleAccount = await IsGoogleAccountAsync(user);
+        return new(new AuthResponse(access, accessExpiry, ToDto(user, role, specialization, timeProvider.GetUtcNow(), uploadCount, isGoogleAccount)), refresh, refreshExpiry);
+    }
+
+    private async Task<bool> IsGoogleAccountAsync(ApplicationUser user) =>
+        (await users.GetLoginsAsync(user)).Any(login => string.Equals(login.LoginProvider, "Google", StringComparison.OrdinalIgnoreCase));
 
     private async Task<AuthSession> CreateSessionAsync(ApplicationUser user, CancellationToken ct)
     {
@@ -318,19 +325,19 @@ public sealed class AuthService(
         var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
         var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
         var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
-        return Session(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, uploadCount);
+        return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, uploadCount);
     }
 
     private static Result<GoogleSignInOutcome> GoogleSignInOutcomeResult(GoogleSignInOutcome outcome) =>
         Result<GoogleSignInOutcome>.Success(outcome);
 
-    private static UserDto ToDto(ApplicationUser user, string role, Specialization? specialization, DateTimeOffset now, int uploadCount = 0)
+    private static UserDto ToDto(ApplicationUser user, string role, Specialization? specialization, DateTimeOffset now, int uploadCount = 0, bool isGoogleAccount = false)
     {
         int? level = user.EnrollmentYear is null ? null : Math.Clamp((now.Month >= 9 ? now.Year : now.Year - 1) - user.EnrollmentYear.Value + 1, 1, 4);
         var spec = specialization is null ? null : new SpecializationSummary(specialization.Id, specialization.Name, specialization.Code);
         var displayRole = role == Domain.Constants.Roles.CohortAdmin ? Domain.Constants.Roles.Admin : role;
         var scope = role == Domain.Constants.Roles.CohortAdmin ? "Cohort" : role == Domain.Constants.Roles.Admin ? "System" : null;
-        return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole, user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadCount, user.PasswordHash is not null);
+        return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole, user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadCount, user.PasswordHash is not null, isGoogleAccount);
     }
 
     private static IReadOnlyDictionary<string, string[]> Details(IEnumerable<FluentValidation.Results.ValidationFailure> failures) =>
