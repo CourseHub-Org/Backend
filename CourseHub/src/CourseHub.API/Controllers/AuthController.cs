@@ -12,7 +12,11 @@ namespace CourseHub.Controllers;
 public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, IConfiguration configuration, IWebHostEnvironment environment) : ApiControllerBase
 {
     private const string CookieName = "refreshToken";
-    private readonly SameSiteMode _sameSite = Enum.TryParse<SameSiteMode>(configuration["Auth:CookieSameSite"], true, out var mode) ? mode : SameSiteMode.Lax;
+    // GitHub Pages and the API are different sites, so production auth cookies
+    // must be sent on cross-site fetch requests. Keep local HTTP development on Lax.
+    private readonly SameSiteMode _sameSite = environment.IsDevelopment()
+        ? (Enum.TryParse<SameSiteMode>(configuration["Auth:CookieSameSite"], true, out var mode) ? mode : SameSiteMode.Lax)
+        : SameSiteMode.None;
 
     [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("register")]
     public async Task<IActionResult> Register(RegisterRequest request, CancellationToken ct) =>
