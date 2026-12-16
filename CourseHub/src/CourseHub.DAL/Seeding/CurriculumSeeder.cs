@@ -1,12 +1,13 @@
 using System.Reflection;
 using System.Text.Json;
+using CourseHub.BLL.Abstractions;
 using CourseHub.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace CourseHub.DAL.Seeding;
 
-public sealed class CurriculumSeeder(AppDbContext db, ILogger<CurriculumSeeder> logger)
+public sealed class CurriculumSeeder(AppDbContext db, IFileStorage storage, ILogger<CurriculumSeeder> logger)
 {
     private const string ResourceName = "CourseHub.DAL.Seeding.curriculum.json";
 
@@ -14,64 +15,136 @@ public sealed class CurriculumSeeder(AppDbContext db, ILogger<CurriculumSeeder> 
     {
         await using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(ResourceName)
             ?? throw new InvalidOperationException($"Embedded curriculum data '{ResourceName}' was not found.");
-        var curriculum = await JsonSerializer.DeserializeAsync<CurriculumSeed>(stream, new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken)
+        var curriculum = await JsonSerializer.DeserializeAsync<CurriculumSeed>(stream,
+            new JsonSerializerOptions { PropertyNameCaseInsensitive = true }, cancellationToken)
             ?? throw new InvalidOperationException("The embedded curriculum data is empty.");
 
-        var insertedSpecializations = 0;
+        var addedSpecializations = 0;
+        var specializations = await db.Specializations.ToDictionaryAsync(x => x.Code, cancellationToken);
         foreach (var item in curriculum.Specializations)
         {
-            var code = item.Code.Trim().ToUpperInvariant();
-            if (await db.Specializations.AnyAsync(x => x.Code == code, cancellationToken)) continue;
-            db.Specializations.Add(new Specialization { Code = code, Name = item.Name.Trim(), IsActive = true });
-            insertedSpecializations++;
+            var code = Normalize(item.Code);
+            if (specializations.TryGetValue(code, out var existing))
+            {
+                existing.Name = item.Name.Trim();
+                existing.IsActive = true;
+                continue;
+            }
+
+            var specialization = new Specialization { Code = code, Name = item.Name.Trim(), IsActive = true };
+            db.Specializations.Add(specialization);
+            specializations.Add(code, specialization);
+            addedSpecializations++;
         }
         await db.SaveChangesAsync(cancellationToken);
 
-        var specializations = await db.Specializations
-            .Where(x => curriculum.Specializations.Select(s => s.Code).Contains(x.Code))
-            .ToDictionaryAsync(x => x.Code, cancellationToken);
         var subjects = await db.Subjects
             .Include(x => x.SubjectSpecializations)
-            .ToDictionaryAsync(x => x.Code, cancellationToken);
-        var insertedSubjects = 0;
-        var insertedLinks = 0;
+                .ThenInclude(x => x.Specialization)
+            .Include(x => x.Resources)
+            .ToDictionaryAsync(x => Normalize(x.Code), cancellationToken);
 
+        var addedSubjects = 0;
+        var addedLinks = 0;
+        var updatedLinks = 0;
+        var removedLinks = 0;
         foreach (var item in curriculum.Subjects)
         {
-            if (!subjects.TryGetValue(item.Code, out var subject))
+            var code = Normalize(item.Code);
+            if (!subjects.TryGetValue(code, out var subject))
             {
-                subject = new Subject { Code = item.Code.Trim().ToUpperInvariant(), Name = item.Name.Trim(), IsActive = true };
+                subject = new Subject { Code = code, Name = item.Name.Trim(), IsActive = true };
                 db.Subjects.Add(subject);
-                subjects.Add(subject.Code, subject);
-                insertedSubjects++;
+                subjects.Add(code, subject);
+                addedSubjects++;
             }
+            else
+            {
+                subject.Name = item.Name.Trim();
+                subject.IsActive = true;
+            }
+
+            var expectedCodes = item.Specializations.Select(x => Normalize(x.Code)).ToHashSet(StringComparer.Ordinal);
+            var staleLinks = subject.SubjectSpecializations
+                .Where(x => !expectedCodes.Contains(x.Specialization.Code))
+                .ToList();
+            db.Set<SubjectSpecialization>().RemoveRange(staleLinks);
+            removedLinks += staleLinks.Count;
 
             foreach (var link in item.Specializations)
             {
-                var specializationCode = link.Code.Trim().ToUpperInvariant();
+                var specializationCode = Normalize(link.Code);
                 if (!specializations.TryGetValue(specializationCode, out var specialization))
                     throw new InvalidOperationException($"Curriculum references unknown specialization '{specializationCode}'.");
-                if (subject.SubjectSpecializations.Any(x => x.SpecializationId == specialization.Id)) continue;
-                subject.SubjectSpecializations.Add(new SubjectSpecialization
+
+                var existingLink = subject.SubjectSpecializations
+                    .FirstOrDefault(x => x.SpecializationId == specialization.Id);
+                if (existingLink is null)
                 {
-                    SpecializationId = specialization.Id,
-                    Specialization = specialization,
-                    Level = link.Level,
-                    Semester = link.Semester
-                });
-                insertedLinks++;
+                    subject.SubjectSpecializations.Add(new SubjectSpecialization
+                    {
+                        Subject = subject,
+                        Specialization = specialization,
+                        SpecializationId = specialization.Id,
+                        Level = link.Level,
+                        Semester = link.Semester
+                    });
+                    addedLinks++;
+                }
+                else if (existingLink.Level != link.Level || existingLink.Semester != link.Semester)
+                {
+                    existingLink.Level = link.Level;
+                    existingLink.Semester = link.Semester;
+                    updatedLinks++;
+                }
             }
         }
 
+        var excludedCodes = curriculum.ExcludedSubjectCodes.Select(Normalize).ToHashSet(StringComparer.Ordinal);
+        var excludedSubjects = subjects.Values.Where(x => excludedCodes.Contains(Normalize(x.Code))).ToList();
+        var removedResources = excludedSubjects.Sum(x => x.Resources.Count);
+        var filesToDelete = excludedSubjects.SelectMany(x => x.Resources)
+            .Select(x => x.StoredFileName)
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        db.Resources.RemoveRange(excludedSubjects.SelectMany(x => x.Resources));
+        db.Subjects.RemoveRange(excludedSubjects);
+        removedLinks += excludedSubjects.Sum(x => x.SubjectSpecializations.Count);
+
         await db.SaveChangesAsync(cancellationToken);
+
+        var deletedFiles = 0;
+        foreach (var file in filesToDelete)
+        {
+            try
+            {
+                await storage.DeleteAsync(file, cancellationToken);
+                deletedFiles++;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                logger.LogError(exception, "Could not delete stored file {StoredFileName} for an excluded course.", file);
+            }
+        }
+
         logger.LogInformation(
-            "Curriculum seed complete: added {Specializations} specializations, {Subjects} subjects, and {Links} links.",
-            insertedSpecializations, insertedSubjects, insertedLinks);
+            "Curriculum sync complete: {AddedSpecializations} specializations, {AddedSubjects} subjects added, " +
+            "{AddedLinks} links added, {UpdatedLinks} links updated, {RemovedLinks} links removed, " +
+            "{RemovedSubjects} excluded subjects and {RemovedResources} resources removed, {DeletedFiles} files deleted.",
+            addedSpecializations, addedSubjects, addedLinks, updatedLinks, removedLinks,
+            excludedSubjects.Count, removedResources, deletedFiles);
     }
 
-    private sealed record CurriculumSeed(string Source, List<SpecializationSeed> Specializations, List<SubjectSeed> Subjects);
+    private static string Normalize(string code) => code.Trim().ToUpperInvariant();
+
+    private sealed record CurriculumSeed(
+        string Source,
+        List<SpecializationSeed> Specializations,
+        List<string> ExcludedSubjectCodes,
+        List<SubjectSeed> Subjects);
     private sealed record SpecializationSeed(string Code, string Name);
     private sealed record SubjectSeed(string Code, string Name, int CreditHours, List<SubjectLinkSeed> Specializations);
     private sealed record SubjectLinkSeed(string Code, byte Level, byte Semester);
 }
-

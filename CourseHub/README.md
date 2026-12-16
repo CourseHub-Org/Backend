@@ -30,7 +30,7 @@ dotnet build CourseHub.sln
 dotnet run --project src/CourseHub.API/CourseHub.API.csproj
 ```
 
-Development automatically applies migrations, seeds the Identity roles, and loads the provided curriculum (4 specializations, 89 subjects, and their links) when `Database:AutoMigrate` is enabled. Seeding inserts only missing rows. Swagger is enabled in Development. Storage is created in `src/CourseHub.API/storage`, outside `wwwroot`.
+When `Database:AutoMigrate` is enabled, startup applies migrations, seeds Identity roles, and synchronizes the curriculum: General plus CS, AI, IS, and NT; 71 subjects and their specialization links. The 26 first- and second-year common subjects belong to General. Elective and project course codes listed in the curriculum manifest are removed along with associated resource records and stored files. Swagger is enabled in Development. Storage is created in `src/CourseHub.API/storage`, outside `wwwroot`.
 
 ## Database migrations
 
