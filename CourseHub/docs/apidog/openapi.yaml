@@ -120,6 +120,30 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/auth/google:
+    post:
+      tags: [Authentication]
+      summary: Sign in or begin registration with Google
+      description: Verifies a Google Identity Services ID token. Existing accounts are signed in; new users receive registrationRequired and must complete student details.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/GoogleSignInRequest' } } } }
+      responses:
+        '200': { description: Authenticated session or student registration requirements }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { description: Google Client ID is not configured }
+  /api/auth/google/register:
+    post:
+      tags: [Authentication]
+      summary: Complete student registration with Google
+      description: Verifies the Google ID token again, creates a passwordless Student account with an external Google login, and starts a session.
+      security: []
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/GoogleStudentRegistrationRequest' } } } }
+      responses:
+        '200': { description: Student account created and authenticated }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '503': { description: Google Client ID is not configured }
   /api/admin/students/{studentId}:
     get:
       tags: [Administration]
@@ -375,6 +399,19 @@ components:
       properties:
         currentPassword: { type: string }
         newPassword: { type: string, minLength: 8, description: 'Must contain uppercase, lowercase and digit' }
+    GoogleSignInRequest:
+      type: object
+      required: [idToken]
+      properties:
+        idToken: { type: string, description: Google Identity Services ID token }
+    GoogleStudentRegistrationRequest:
+      type: object
+      required: [idToken, studentCode, enrollmentYear, specializationId]
+      properties:
+        idToken: { type: string }
+        studentCode: { type: string, pattern: '^\\d{8}$' }
+        enrollmentYear: { type: integer }
+        specializationId: { type: integer, minimum: 1 }
     AuthResponse:
       type: object
       properties:
