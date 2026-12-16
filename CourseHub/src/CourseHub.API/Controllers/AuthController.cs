@@ -47,6 +47,10 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
         return Handle(result);
     }
 
+    [Authorize, EnableRateLimiting("auth"), HttpPost("change-password")]
+    public async Task<IActionResult> ChangePassword(ChangePasswordRequest request, CancellationToken ct) =>
+        Handle(await auth.ChangePasswordAsync(currentUser.UserId!, request, ct));
+
     [Authorize, HttpGet("me")]
     public async Task<IActionResult> Me(CancellationToken ct) =>
         Handle(await auth.MeAsync(currentUser.UserId!, ct), user => Envelope(user));

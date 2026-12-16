@@ -102,6 +102,23 @@ paths:
       responses:
         '200': { description: Current user, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseUser' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/change-password:
+    post:
+      tags: [Authentication]
+      summary: Change current user's password
+      description: Requires a valid access token and the current password. The new password must contain at least 8 characters, including uppercase, lowercase and a digit.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ChangePasswordRequest' }
+            example: { currentPassword: CourseHub8, newPassword: NewCourseHub9 }
+      responses:
+        '200': { description: Password changed }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/RateLimited' }
   /api/specializations:
     get:
       tags: [Specializations]
@@ -339,6 +356,12 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string }
+    ChangePasswordRequest:
+      type: object
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword: { type: string }
+        newPassword: { type: string, minLength: 8, description: 'Must contain uppercase, lowercase and digit' }
     AuthResponse:
       type: object
       properties:
