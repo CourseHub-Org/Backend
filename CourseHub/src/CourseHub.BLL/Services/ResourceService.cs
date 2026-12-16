@@ -72,8 +72,6 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (errors.Count > 0) return Error.Validation(errors);
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
-        if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(request.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
-
         await using var buffer = new MemoryStream((int)Math.Min(request.Length, int.MaxValue));
         await request.Content.CopyToAsync(buffer, ct);
         var bytes = buffer.ToArray();
