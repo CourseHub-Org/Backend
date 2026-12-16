@@ -49,6 +49,7 @@ public interface IUserRepository
     Task<int> CountUploadedResourcesAsync(string userId, CancellationToken ct);
     Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct);
     Task<ApplicationUser?> FindByRefreshTokenHashAsync(string hash, CancellationToken ct);
+    Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct);
 }
 public interface IUnitOfWork
 {

@@ -51,6 +51,7 @@ public interface IAdminService
     Task<Result<IReadOnlyList<ManagedStudentDto>>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
     Task<Result<ManagedStudentDto>> GetStudentAsync(string studentId, CancellationToken ct);
     Task<Result> SetStudentActiveAsync(string studentId, bool isActive, CancellationToken ct);
+    Task<Result> SetStudentBanAsync(string studentId, bool isBanned, bool banIp, CancellationToken ct);
     Task<Result> DeleteStudentAsync(string studentId, CancellationToken ct);
 }
 
@@ -62,9 +63,9 @@ public interface IProfileService
 
 public interface IAuthService
 {
-    Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, CancellationToken ct);
-    Task<Result<AuthSession>> VerifyRegistrationEmailAsync(RegistrationEmailCodeRequest request, CancellationToken ct);
-    Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, CancellationToken ct);
+    Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, string? ip, CancellationToken ct);
+    Task<Result<AuthSession>> VerifyRegistrationEmailAsync(RegistrationEmailCodeRequest request, string? ip, CancellationToken ct);
+    Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, string? ip, CancellationToken ct);
     Task<Result<AuthSession>> LoginAsync(LoginRequest request, string? ip, CancellationToken ct);
     Task<Result<GoogleSignInOutcome>> GoogleLoginAsync(GoogleIdentity identity, string? ip, CancellationToken ct);
     Task<Result<AuthSession>> CompleteGoogleRegistrationAsync(GoogleIdentity identity, GoogleStudentProfileRequest request, string? ip, CancellationToken ct);

@@ -32,8 +32,11 @@ public sealed class AuthService(
     private const int RegistrationOtpLifetimeSeconds = 600;
     private const int RegistrationOtpMaxAttempts = 5;
 
-    public async Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, CancellationToken ct)
+    public async Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, string? ip, CancellationToken ct)
     {
+        var normalizedIp = NormalizeIp(ip);
+        if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
+            return Error.Forbidden("ip_banned", "Registration is unavailable from this network.");
         var validation = await registerValidator.ValidateAsync(request, ct);
         if (!validation.IsValid) return Error.Validation(Details(validation.Errors));
         var email = request.Email.Trim().ToLowerInvariant();
@@ -42,6 +45,12 @@ public sealed class AuthService(
         {
             if (existingUser.EmailConfirmed)
                 return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists.");
+            if (!existingUser.IsActive || existingUser.IsBanned) return Error.Forbidden("account_banned", "This account is disabled.");
+            if (normalizedIp is not null)
+            {
+                existingUser.LastKnownIpAddress = normalizedIp;
+                if (!(await users.UpdateAsync(existingUser)).Succeeded) return Error.Unexpected();
+            }
             if (await users.HasPasswordAsync(existingUser))
             {
                 var removedPassword = await users.RemovePasswordAsync(existingUser);
@@ -51,15 +60,22 @@ public sealed class AuthService(
         }
         if (await unitOfWork.Users.StudentCodeExistsAsync(request.StudentCode, ct))
             return Error.Conflict(ErrorCodes.StudentCodeTaken, "A student with this code already exists.");
-        var specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId, ct);
-        if (specialization is null || !specialization.IsActive)
-            return Error.NotFound(ErrorCodes.SpecializationNotFound, "The selected specialization was not found.");
+        Specialization? specialization = null;
+        if (GetCurrentLevel(request.EnrollmentYear) >= 3)
+        {
+            if (request.SpecializationId is null)
+                return Error.Validation(new Dictionary<string, string[]> { ["specializationId"] = ["Choose a specialization for years 3 and 4."] });
+            specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId.Value, ct);
+            if (specialization is null || !specialization.IsActive || string.Equals(specialization.Code, "GEN", StringComparison.OrdinalIgnoreCase))
+                return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for years 3 and 4.");
+        }
 
         var user = new ApplicationUser
         {
             UserName = email, Email = email, FullName = request.FullName.Trim(), StudentCode = request.StudentCode,
-            EnrollmentYear = request.EnrollmentYear, SpecializationId = specialization.Id,
-            IsActive = true, CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+            EnrollmentYear = request.EnrollmentYear, SpecializationId = specialization?.Id,
+            IsActive = true, CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
+            LastKnownIpAddress = normalizedIp
         };
         // Do not persist a password before the owner proves control of the email.
         var created = await users.CreateAsync(user);
@@ -74,19 +90,24 @@ public sealed class AuthService(
         return await IssueRegistrationCodeAsync(user, ct);
     }
 
-    public async Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, CancellationToken ct)
+    public async Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, string? ip, CancellationToken ct)
     {
+        var normalizedIp = NormalizeIp(ip);
+        if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
+            return Error.Forbidden("ip_banned", "Registration is unavailable from this network.");
         var email = request.Email.Trim().ToLowerInvariant();
         if (!GmailAddress.IsValid(email))
             return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Enter a valid Gmail address, such as name@gmail.com."] });
         var user = await users.FindByEmailAsync(email);
-        if (user is null || user.EmailConfirmed)
+        if (user is null || user.EmailConfirmed || !user.IsActive || user.IsBanned)
             return new RegistrationEmailCodeResponse(email, RegistrationOtpLifetimeSeconds);
         return await IssueRegistrationCodeAsync(user, ct);
     }
 
-    public async Task<Result<AuthSession>> VerifyRegistrationEmailAsync(RegistrationEmailCodeRequest request, CancellationToken ct)
+    public async Task<Result<AuthSession>> VerifyRegistrationEmailAsync(RegistrationEmailCodeRequest request, string? ip, CancellationToken ct)
     {
+        if (!System.Text.RegularExpressions.Regex.IsMatch(request.Password ?? string.Empty, "\\A[A-Za-z]", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+            return Error.Validation(new Dictionary<string, string[]> { ["password"] = ["The password must start with an English letter."] });
         if (request.Code is null || request.Code.Length != 6 || request.Code.Any(character => !char.IsAsciiDigit(character)))
             return Error.Validation(new Dictionary<string, string[]> { ["code"] = ["Enter the 6-digit verification code."] });
         var email = request.Email.Trim().ToLowerInvariant();
@@ -97,6 +118,9 @@ public sealed class AuthService(
         var user = await users.FindByEmailAsync(email);
         if (user is null || user.EmailConfirmed)
             return Error.Unauthorized("registration_otp_invalid", "The verification code is invalid or expired.");
+        var normalizedIp = NormalizeIp(ip);
+        if (!user.IsActive || user.IsBanned || (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct)))
+            return Error.Forbidden("account_banned", "This account is disabled.");
 
         var stored = await users.GetAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName);
         var parts = stored?.Split('|');
@@ -125,6 +149,7 @@ public sealed class AuthService(
         if (!passwordResult.Succeeded) return Error.Validation(IdentityDetails(passwordResult));
 
         user.EmailConfirmed = true;
+        if (normalizedIp is not null) user.LastKnownIpAddress = normalizedIp;
         var confirmed = await users.UpdateAsync(user);
         if (!confirmed.Succeeded) return Error.Unexpected();
         await users.RemoveAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName);
@@ -160,14 +185,31 @@ public sealed class AuthService(
         return Convert.ToHexString(HMACSHA256.HashData(key, payload));
     }
 
+    private static string? NormalizeIp(string? ip)
+    {
+        if (!System.Net.IPAddress.TryParse(ip, out var address)) return null;
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        return address.ToString();
+    }
+
+    private int GetCurrentLevel(short enrollmentYear)
+    {
+        var now = timeProvider.GetUtcNow();
+        var academicYear = now.Month >= 9 ? now.Year : now.Year - 1;
+        return Math.Clamp(academicYear - enrollmentYear + 1, 1, 4);
+    }
+
     public async Task<Result<AuthSession>> LoginAsync(LoginRequest request, string? ip, CancellationToken ct)
     {
+        var normalizedIp = NormalizeIp(ip);
+        if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
+            return Error.Forbidden("ip_banned", "Sign in is unavailable from this network.");
         var validation = await loginValidator.ValidateAsync(request, ct);
         if (!validation.IsValid) return Error.Validation(Details(validation.Errors));
         var email = request.Email.Trim();
         var user = await users.FindByEmailAsync(email);
         if (user is null) return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
-        if (!user.IsActive) return Error.Forbidden(ErrorCodes.AccountDisabled, "This account is disabled.");
+        if (!user.IsActive || user.IsBanned) return Error.Forbidden(user.IsBanned ? "account_banned" : ErrorCodes.AccountDisabled, "This account is disabled.");
         var check = await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (check.IsLockedOut) return new Error(ErrorCodes.LockedOut, "Too many failed attempts. Try again later.", ErrorType.Locked);
         if (!check.Succeeded) return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
@@ -176,18 +218,27 @@ public sealed class AuthService(
             return Error.Forbidden("gmail_required", "Student and cohort administrator accounts must use a @gmail.com address.");
         if (!user.EmailConfirmed && await users.IsInRoleAsync(user, Domain.Constants.Roles.Student))
             return Error.Forbidden("email_not_verified", "Verify your email before signing in.");
+        if (normalizedIp is not null)
+        {
+            user.LastKnownIpAddress = normalizedIp;
+            if (!(await users.UpdateAsync(user)).Succeeded) return Error.Unexpected();
+        }
         logger.LogInformation("User {UserId} logged in from {Ip}", user.Id, ip);
         return await CreateSessionAsync(user, ct);
     }
 
     public async Task<Result<GoogleSignInOutcome>> GoogleLoginAsync(GoogleIdentity identity, string? ip, CancellationToken ct)
     {
+        var normalizedIp = NormalizeIp(ip);
+        if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
+            return Error.Forbidden("ip_banned", "Sign in is unavailable from this network.");
         var user = await users.FindByLoginAsync("Google", identity.Subject);
         if (user is null)
         {
             user = await users.FindByEmailAsync(identity.Email);
             if (user is not null)
             {
+                if (!user.IsActive || user.IsBanned) return Error.Forbidden("account_banned", "This account is disabled.");
                 var linked = await users.AddLoginAsync(user, new UserLoginInfo("Google", identity.Subject, "Google"));
                 if (!linked.Succeeded)
                     return Error.Conflict(ErrorCodes.EmailTaken, "This Google account could not be linked to the existing account.");
@@ -210,18 +261,26 @@ public sealed class AuthService(
             return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Google registration requires a @gmail.com address."] });
         if (user is null)
             return GoogleSignInOutcomeResult(new GoogleSignInOutcome(true, identity.Email, identity.FullName, null));
-        if (!user.IsActive) return Error.Forbidden(ErrorCodes.AccountDisabled, "This account is disabled.");
+        if (!user.IsActive || user.IsBanned) return Error.Forbidden(user.IsBanned ? "account_banned" : ErrorCodes.AccountDisabled, "This account is disabled.");
         if (!GmailAddress.IsValid(user.Email) &&
             (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.CohortAdmin)))
             return Error.Forbidden("gmail_required", "Student and cohort administrator accounts must use a @gmail.com address.");
 
-        logger.LogInformation("User {UserId} signed in with Google from {Ip}", user.Id, ip);
+        if (normalizedIp is not null)
+        {
+            user.LastKnownIpAddress = normalizedIp;
+            if (!(await users.UpdateAsync(user)).Succeeded) return Error.Unexpected();
+        }
+        logger.LogInformation("User {UserId} signed in with Google from {Ip}", user.Id, normalizedIp);
         var session = await CreateSessionAsync(user, ct);
         return GoogleSignInOutcomeResult(new GoogleSignInOutcome(false, null, null, session));
     }
 
     public async Task<Result<AuthSession>> CompleteGoogleRegistrationAsync(GoogleIdentity identity, GoogleStudentProfileRequest request, string? ip, CancellationToken ct)
     {
+        var normalizedIp = NormalizeIp(ip);
+        if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
+            return Error.Forbidden("ip_banned", "Registration is unavailable from this network.");
         var validation = await registerValidator.ValidateAsync(new RegisterRequest(
             identity.FullName, identity.Email, "GoogleLoginA1", request.StudentCode,
             request.EnrollmentYear, request.SpecializationId), ct);
@@ -230,16 +289,22 @@ public sealed class AuthService(
         var existingLogin = await users.FindByLoginAsync("Google", identity.Subject);
         if (existingLogin is not null)
         {
-            if (!existingLogin.IsActive) return Error.Forbidden(ErrorCodes.AccountDisabled, "This account is disabled.");
+            if (!existingLogin.IsActive || existingLogin.IsBanned) return Error.Forbidden(existingLogin.IsBanned ? "account_banned" : ErrorCodes.AccountDisabled, "This account is disabled.");
             return await CreateSessionAsync(existingLogin, ct);
         }
         if (await users.FindByEmailAsync(identity.Email) is not null)
             return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists. Sign in with Google to connect it.");
         if (await unitOfWork.Users.StudentCodeExistsAsync(request.StudentCode, ct))
             return Error.Conflict(ErrorCodes.StudentCodeTaken, "A student with this code already exists.");
-        var specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId, ct);
-        if (specialization is null || !specialization.IsActive)
-            return Error.NotFound(ErrorCodes.SpecializationNotFound, "The selected specialization was not found.");
+        Specialization? specialization = null;
+        if (GetCurrentLevel(request.EnrollmentYear) >= 3)
+        {
+            if (request.SpecializationId is null)
+                return Error.Validation(new Dictionary<string, string[]> { ["specializationId"] = ["Choose a specialization for years 3 and 4."] });
+            specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId.Value, ct);
+            if (specialization is null || !specialization.IsActive || string.Equals(specialization.Code, "GEN", StringComparison.OrdinalIgnoreCase))
+                return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for years 3 and 4.");
+        }
 
         var user = new ApplicationUser
         {
@@ -249,9 +314,10 @@ public sealed class AuthService(
             FullName = identity.FullName.Trim(),
             StudentCode = request.StudentCode.Trim(),
             EnrollmentYear = request.EnrollmentYear,
-            SpecializationId = specialization.Id,
+            SpecializationId = specialization?.Id,
             IsActive = true,
-            CreatedAt = timeProvider.GetUtcNow().UtcDateTime
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
+            LastKnownIpAddress = normalizedIp
         };
         var created = await users.CreateAsync(user);
         if (!created.Succeeded) return Error.Validation(IdentityDetails(created));
@@ -271,7 +337,7 @@ public sealed class AuthService(
             return Error.Unexpected();
         }
 
-        logger.LogInformation("User {UserId} registered with Google from {Ip}", user.Id, ip);
+        logger.LogInformation("User {UserId} registered with Google from {Ip}", user.Id, normalizedIp);
         return await CreateSessionAsync(user, ct);
     }
 
@@ -281,7 +347,7 @@ public sealed class AuthService(
         var hash = tokens.Hash(rawToken);
         var user = await unitOfWork.Users.FindByRefreshTokenHashAsync(hash, ct);
         if (user is null) return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is invalid.");
-        if (!user.IsActive)
+        if (!user.IsActive || user.IsBanned)
         {
             await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
             return Error.Unauthorized(ErrorCodes.AccountDisabled, "This account is disabled.");

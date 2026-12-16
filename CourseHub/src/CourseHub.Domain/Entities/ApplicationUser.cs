@@ -9,6 +9,9 @@ public sealed class ApplicationUser : IdentityUser
     public short? EnrollmentYear { get; set; }
     public int? SpecializationId { get; set; }
     public bool IsActive { get; set; } = true;
+    public bool IsBanned { get; set; }
+    public bool IsIpBanned { get; set; }
+    public string? LastKnownIpAddress { get; set; }
     public DateTime CreatedAt { get; set; }
     public Specialization? Specialization { get; set; }
     public ICollection<Resource> UploadedResources { get; set; } = new List<Resource>();

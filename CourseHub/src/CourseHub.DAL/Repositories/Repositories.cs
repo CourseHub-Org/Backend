@@ -117,6 +117,8 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
          where token.LoginProvider == "CourseHub" && token.Name == "refreshToken" && token.Value != null &&
                (token.Value.StartsWith(hash + "|") || token.Value.Contains("|" + hash + "|"))
          select user).FirstOrDefaultAsync(ct);
+    public Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct) =>
+        Db.Users.AsNoTracking().AnyAsync(x => x.IsIpBanned && x.LastKnownIpAddress == ipAddress, ct);
 }
 
 
