@@ -267,7 +267,8 @@ paths:
     get:
       tags: [Resources]
       summary: Download or preview a resource file
-      security: [{ bearerAuth: [] }]
+      description: Public. No bearer token is required.
+      security: []
       parameters:
         - { $ref: '#/components/parameters/Id' }
         - { name: inline, in: query, schema: { type: boolean, default: false }, description: 'PDF only: true requests inline preview; HTML files are always attachments' }
@@ -277,7 +278,6 @@ paths:
           content:
             application/pdf: { schema: { type: string, format: binary } }
             application/octet-stream: { schema: { type: string, format: binary } }
-        '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 components:
   securitySchemes:

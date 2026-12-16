@@ -142,7 +142,7 @@ const response = await fetch(`${baseUrl}/api/auth/me`, {
 
 ## الموارد: استعراض وبحث
 
-قراءة قوائم الموارد والبحث وتفاصيل المورد عامة ولا تحتاج Bearer token. تنزيل/معاينة الملفات يتطلب تسجيل الدخول، والرفع متاح للطالب والمدير، والحذف للمدير فقط.
+قراءة قوائم الموارد والبحث وتفاصيل المورد وتنزيلها أو معاينتها عامة ولا تحتاج Bearer token. الرفع متاح للطالب والمدير، والحذف للمدير فقط.
 
 - `GET /api/resources/subject/{subjectId}?page=1&pageSize=20&order=desc`
 - `GET /api/resources/search?query=algorithms&subjectId=1&category=LectureNotes&page=1&pageSize=20&order=desc`
@@ -186,11 +186,10 @@ const response = await fetch(`${baseUrl}/api/resources`, {
 
 ## تنزيل أو معاينة
 
-- تنزيل: `GET /api/resources/{id}/download` مع Bearer token؛ يدعم ملفات PDF وHTML.
-- معاينة: `GET /api/resources/{id}/download?inline=true` لطلب عرض inline.
+- تنزيل: `GET /api/resources/{id}/download` بدون token؛ يدعم ملفات PDF وHTML.
+- معاينة PDF: `GET /api/resources/{id}/download?inline=true` بدون token.
 - ملفات HTML تُرسل دائمًا كمرفقات للتنزيل حتى لا تعمل داخل أصل الـ API. طلب `inline=true` لا يعرضها داخل المتصفح.
-- استخدم `fetch` مع Authorization ثم `response.blob()` إذا احتجت تمرير token يدويًا؛ رابط مباشر في `<a>` لا يضيف Bearer header تلقائيًا. بديل الواجهة فتح stream عبر fetch وإنشاء object URL، ثم إلغاءه بعد الانتهاء.
-- الخادم يدعم byte ranges للـ PDF.
+- يمكن فتح روابط التنزيل مباشرة في المتصفح أو عبر `<a>`؛ لا يحتاج الطلب إلى Authorization header. الخادم يدعم byte ranges.
 
 ## أخطاء وتكامل آمن
 

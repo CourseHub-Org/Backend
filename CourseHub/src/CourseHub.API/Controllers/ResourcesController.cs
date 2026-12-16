@@ -33,7 +33,7 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
         return Handle(await service.UploadAsync(request, ct), dto => Envelope(dto, StatusCodes.Status201Created));
     }
 
-    [Authorize, HttpGet("{id:int}/download")]
+    [AllowAnonymous, HttpGet("{id:int}/download")]
     public async Task<IActionResult> Download(int id, [FromQuery] bool inline = false, CancellationToken ct = default) =>
         Handle(await service.DownloadAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), download =>
         {
