@@ -8,6 +8,7 @@ using CourseHub.Domain.Constants;
 using CourseHub.Domain.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
+using CourseHub.BLL.Validators;
 
 namespace CourseHub.BLL.Services;
 
@@ -28,8 +29,8 @@ public sealed class AdminService(
         if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length is < 3 or > 150)
             errors["fullName"] = ["Full name must be between 3 and 150 characters."];
         var email = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(email) || !new EmailAddressAttribute().IsValid(email))
-            errors["email"] = ["A valid email address is required."];
+        if (string.IsNullOrWhiteSpace(email) || !new EmailAddressAttribute().IsValid(email) || !GmailAddress.IsValid(email))
+            errors["email"] = ["A valid Gmail address ending with @gmail.com is required."];
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8)
             errors["password"] = ["Password must contain at least 8 characters."];
         if (string.IsNullOrWhiteSpace(request.StudentCode) || !System.Text.RegularExpressions.Regex.IsMatch(request.StudentCode, @"^\d{8}$"))
@@ -94,6 +95,8 @@ public sealed class AdminService(
             return Error.Unexpected();
         }
 
+        if (!await RevokeSessionsAsync(student)) return Error.Unexpected();
+
         var profile = await work.Users.GetWithSpecializationAsync(student.Id, ct);
         return ToDto(profile ?? student, Roles.CohortAdmin, profile?.Specialization ?? student.Specialization);
     }
@@ -118,6 +121,7 @@ public sealed class AdminService(
             if (addedStudentRole) await users.RemoveFromRoleAsync(admin, Roles.Student);
             return Error.Unexpected();
         }
+        if (!await RevokeSessionsAsync(admin)) return Error.Unexpected();
         return Result.Success();
     }
 
@@ -149,6 +153,8 @@ public sealed class AdminService(
             await users.RemoveClaimAsync(admin, claim);
             return Error.Unexpected();
         }
+
+        if (!await RevokeSessionsAsync(admin)) return Error.Unexpected();
 
         return Result.Success();
     }
@@ -185,6 +191,8 @@ public sealed class AdminService(
             await users.RemoveFromRoleAsync(admin, Roles.CohortAdmin);
             return Error.Unexpected();
         }
+
+        if (!await RevokeSessionsAsync(admin)) return Error.Unexpected();
 
         return Result.Success();
     }
@@ -282,6 +290,7 @@ public sealed class AdminService(
         student.IsActive = isActive;
         var result = await users.UpdateAsync(student);
         if (!result.Succeeded) return Error.Unexpected();
+        if (!await RevokeSessionsAsync(student)) return Error.Unexpected();
         return Result.Success();
     }
 
@@ -319,5 +328,11 @@ public sealed class AdminService(
         var scope = role == Roles.CohortAdmin ? "Cohort" : role == Roles.Admin ? "System" : null;
         return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole,
             user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadedFileCount);
+    }
+
+    private async Task<bool> RevokeSessionsAsync(ApplicationUser user)
+    {
+        await users.RemoveAuthenticationTokenAsync(user, "CourseHub", "refreshToken");
+        return (await users.UpdateSecurityStampAsync(user)).Succeeded;
     }
 }

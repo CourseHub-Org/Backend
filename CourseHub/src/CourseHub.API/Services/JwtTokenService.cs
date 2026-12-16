@@ -20,6 +20,7 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider t
         {
             new Claim(JwtRegisteredClaimNames.Sub, user.Id),
             new Claim(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString("N")),
+            new Claim("sst", user.SecurityStamp ?? string.Empty),
             new Claim(JwtRegisteredClaimNames.Email, user.Email ?? string.Empty),
             new Claim(JwtRegisteredClaimNames.Name, user.FullName),
             new Claim("role", role),

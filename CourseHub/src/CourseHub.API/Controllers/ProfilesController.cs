@@ -10,7 +10,7 @@ namespace CourseHub.Controllers;
 [Route("api/profiles")]
 public sealed class ProfilesController(IProfileService service) : ApiControllerBase
 {
-    [AllowAnonymous, HttpGet("{userId}")]
+    [Authorize, HttpGet("{userId}")]
     public async Task<IActionResult> Get(string userId, CancellationToken ct) =>
         Handle(await service.GetAsync(userId, ct), profile => Envelope(profile));
 
