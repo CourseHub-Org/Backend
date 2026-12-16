@@ -29,6 +29,9 @@ public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<Appl
         b.Property(x => x.StudentCode).HasMaxLength(50);
         b.Property(x => x.CreatedAt).HasColumnType("datetime2");
         b.Property(x => x.IsActive).HasDefaultValue(true);
+        b.Property(x => x.IsBanned).HasDefaultValue(false);
+        b.Property(x => x.IsIpBanned).HasDefaultValue(false);
+        b.Property(x => x.LastKnownIpAddress).HasMaxLength(45);
         b.HasIndex(x => x.StudentCode).IsUnique().HasFilter("[StudentCode] IS NOT NULL");
         b.HasOne(x => x.Specialization).WithMany(x => x.Users).HasForeignKey(x => x.SpecializationId).OnDelete(DeleteBehavior.Restrict);
     }

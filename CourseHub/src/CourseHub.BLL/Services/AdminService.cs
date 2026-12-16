@@ -37,6 +37,8 @@ public sealed class AdminService(
             errors["studentCode"] = ["Student code must be exactly 8 digits."];
         if (request.EnrollmentYear is < 2015 || request.EnrollmentYear > timeProvider.GetUtcNow().Year)
             errors["enrollmentYear"] = ["Enrollment year is outside the accepted range."];
+        else if (request.StudentCode is { Length: 8 } && !request.StudentCode.StartsWith((request.EnrollmentYear % 100).ToString("D2", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+            errors["studentCode"] = ["The first two student code digits must match the last two digits of the enrollment year."];
         if (request.SpecializationId <= 0)
             errors["specializationId"] = ["A valid specialization is required."];
         if (errors.Count > 0) return Error.Validation(errors);
@@ -252,7 +254,8 @@ public sealed class AdminService(
                 user.Specialization.Id, user.Specialization.Name, user.Specialization.Code);
             return new ManagedStudentDto(user.Id, user.FullName, user.Email ?? string.Empty,
                 user.StudentCode ?? string.Empty, user.EnrollmentYear ?? 0, level, user.IsActive,
-                counts.GetValueOrDefault(user.Id), specialization);
+                counts.GetValueOrDefault(user.Id), specialization, user.IsBanned, user.IsIpBanned,
+                !string.IsNullOrWhiteSpace(user.LastKnownIpAddress), currentUser.IsAdmin ? user.LastKnownIpAddress : null);
         }).ToArray();
         return Result<IReadOnlyList<ManagedStudentDto>>.Success(result);
     }
@@ -276,7 +279,8 @@ public sealed class AdminService(
         var uploadCount = await work.Users.CountUploadedResourcesAsync(user.Id, ct);
         return Result<ManagedStudentDto>.Success(new ManagedStudentDto(
             user.Id, user.FullName, user.Email ?? string.Empty, user.StudentCode ?? string.Empty,
-            user.EnrollmentYear ?? 0, level, user.IsActive, uploadCount, specialization));
+            user.EnrollmentYear ?? 0, level, user.IsActive, uploadCount, specialization, user.IsBanned, user.IsIpBanned,
+            !string.IsNullOrWhiteSpace(user.LastKnownIpAddress), currentUser.IsAdmin ? user.LastKnownIpAddress : null));
     }
 
     public async Task<Result> SetStudentActiveAsync(string studentId, bool isActive, CancellationToken ct)
@@ -288,6 +292,24 @@ public sealed class AdminService(
         if (currentUser.IsCohortAdmin && (!currentUser.EnrollmentYear.HasValue || student.EnrollmentYear != currentUser.EnrollmentYear))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
         student.IsActive = isActive;
+        var result = await users.UpdateAsync(student);
+        if (!result.Succeeded) return Error.Unexpected();
+        if (!await RevokeSessionsAsync(student)) return Error.Unexpected();
+        return Result.Success();
+    }
+
+    public async Task<Result> SetStudentBanAsync(string studentId, bool isBanned, bool banIp, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        var student = await users.FindByIdAsync(studentId);
+        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+            return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
+
+        if (isBanned && banIp && string.IsNullOrWhiteSpace(student.LastKnownIpAddress))
+            return Error.Validation(new Dictionary<string, string[]> { ["ipAddress"] = ["This account has no recorded IP address yet. The account can still be banned without an IP block."] });
+
+        student.IsBanned = isBanned;
+        student.IsIpBanned = isBanned && banIp;
         var result = await users.UpdateAsync(student);
         if (!result.Succeeded) return Error.Unexpected();
         if (!await RevokeSessionsAsync(student)) return Error.Unexpected();

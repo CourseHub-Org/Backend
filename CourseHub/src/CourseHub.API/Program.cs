@@ -96,9 +96,9 @@ public sealed class Program
                     var db = context.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
                     var account = await db.Users.AsNoTracking()
                         .Where(user => user.Id == userId)
-                        .Select(user => new { user.IsActive, user.SecurityStamp })
+                        .Select(user => new { user.IsActive, user.IsBanned, user.SecurityStamp })
                         .SingleOrDefaultAsync(context.HttpContext.RequestAborted);
-                    if (account is null || !account.IsActive || !string.Equals(account.SecurityStamp, tokenStamp, StringComparison.Ordinal))
+                    if (account is null || !account.IsActive || account.IsBanned || !string.Equals(account.SecurityStamp, tokenStamp, StringComparison.Ordinal))
                         context.Fail("The session is no longer valid.");
                 },
                 OnChallenge = async context =>
