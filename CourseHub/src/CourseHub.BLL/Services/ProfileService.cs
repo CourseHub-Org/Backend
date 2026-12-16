@@ -3,6 +3,7 @@ using CourseHub.BLL.Abstractions.Repositories;
 using CourseHub.BLL.DTOs.Auth;
 using CourseHub.BLL.DTOs.Resources;
 using CourseHub.BLL.Results;
+using CourseHub.Domain.Constants;
 using CourseHub.Domain.Entities;
 using Microsoft.AspNetCore.Identity;
 
@@ -31,5 +32,12 @@ public sealed class ProfileService(UserManager<ApplicationUser> users, IUnitOfWo
 
         return new PublicProfileDto(profile.Id, profile.FullName, profile.Email ?? string.Empty, profile.StudentCode,
             profile.EnrollmentYear, level, specialization, files.Length, files);
+    }
+
+    public async Task<Result<UploadQuotaDto>> GetUploadQuotaAsync(string userId, CancellationToken ct)
+    {
+        if (await users.FindByIdAsync(userId) is null) return Error.NotFound("profile_not_found", "The profile was not found.");
+        var usedBytes = await work.Resources.SumFileSizesByUploaderAsync(userId, ct);
+        return new UploadQuotaDto(usedBytes, Limits.MaxUserUploadBytes);
     }
 }

@@ -163,7 +163,7 @@ const response = await fetch(`${baseUrl}/api/auth/me`, {
 | `category` | text | نعم | `LectureNotes` أو `Summary` أو `PreviousExam` |
 | `academicYear` | number | لا | السنة الأكاديمية إذا كانت متاحة |
 | `subjectId` | number | نعم | ID من قائمة المواد |
-| `file` | file | نعم | PDF أو HTML حتى 5 MiB؛ ملفات HTML تُنزّل كمرفق ولا تُعرض داخل الموقع |
+| `file` | file | نعم | PDF أو HTML أو صورة حتى 50 MiB للملف؛ إجمالي مساحة الرفع لكل حساب 50 MiB |
 
 مثال browser fetch:
 
@@ -182,7 +182,7 @@ const response = await fetch(`${baseUrl}/api/resources`, {
 });
 ```
 
-لا تضبط `Content-Type` يدويًا مع `FormData`؛ المتصفح يضيف boundary. الخادم يتحقق من PDF والحجم ومحتوى الملف، وقد يرفض نسخة مكررة للمادة نفسها. حد الملف 5 MiB وحد الطلب الكلي 6 MiB لاحتساب multipart overhead. الرفع محدد المعدل بـ20 طلبًا في الساعة لكل مستخدم مسجل.
+لا تضبط `Content-Type` يدويًا مع `FormData`؛ المتصفح يضيف boundary. الخادم يتحقق من PDF والحجم ومحتوى الملف، وقد يرفض نسخة مكررة للمادة نفسها. حد الملف 50 MiB وحد مساحة الرفع الإجمالية للحساب 50 MiB، وحد الطلب الكلي 51 MiB لاحتساب multipart overhead. الرفع محدد المعدل بـ20 طلبًا في الساعة لكل مستخدم مسجل.
 
 ## تنزيل أو معاينة
 
