@@ -28,8 +28,9 @@ public sealed class AdminService(
         if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length is < 3 or > 150)
             errors["fullName"] = ["Full name must be between 3 and 150 characters."];
         var email = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
-        if (string.IsNullOrWhiteSpace(email) || !new EmailAddressAttribute().IsValid(email))
-            errors["email"] = ["A valid email address is required."];
+        if (string.IsNullOrWhiteSpace(email) || !new EmailAddressAttribute().IsValid(email) ||
+            !email.EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase))
+            errors["email"] = ["A valid Gmail address ending with @gmail.com is required."];
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8)
             errors["password"] = ["Password must contain at least 8 characters."];
         if (string.IsNullOrWhiteSpace(request.StudentCode) || !System.Text.RegularExpressions.Regex.IsMatch(request.StudentCode, @"^\d{8}$"))

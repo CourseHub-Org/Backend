@@ -31,6 +31,9 @@ public sealed class AuthService(
     private const int RegistrationOtpLifetimeSeconds = 600;
     private const int RegistrationOtpMaxAttempts = 5;
 
+    private static bool IsGmailAddress(string? email) =>
+        !string.IsNullOrWhiteSpace(email) && email.Trim().EndsWith("@gmail.com", StringComparison.OrdinalIgnoreCase);
+
     public async Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, CancellationToken ct)
     {
         var validation = await registerValidator.ValidateAsync(request, ct);
@@ -70,6 +73,8 @@ public sealed class AuthService(
     public async Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, CancellationToken ct)
     {
         var email = request.Email.Trim().ToLowerInvariant();
+        if (!IsGmailAddress(email))
+            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Email must end with @gmail.com."] });
         var user = await users.FindByEmailAsync(email);
         if (user is null || user.EmailConfirmed)
             return new RegistrationEmailCodeResponse(email, RegistrationOtpLifetimeSeconds);
@@ -81,6 +86,8 @@ public sealed class AuthService(
         if (request.Code.Length != 6 || request.Code.Any(character => !char.IsAsciiDigit(character)))
             return Error.Validation(new Dictionary<string, string[]> { ["code"] = ["Enter the 6-digit verification code."] });
         var email = request.Email.Trim().ToLowerInvariant();
+        if (!IsGmailAddress(email))
+            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Email must end with @gmail.com."] });
         var user = await users.FindByEmailAsync(email);
         if (user is null || user.EmailConfirmed)
             return Error.Unauthorized("registration_otp_invalid", "The verification code is invalid or expired.");
@@ -177,6 +184,8 @@ public sealed class AuthService(
             }
         }
 
+        if (user is null && !IsGmailAddress(identity.Email))
+            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Google registration requires a @gmail.com address."] });
         if (user is null)
             return GoogleSignInOutcomeResult(new GoogleSignInOutcome(true, identity.Email, identity.FullName, null));
         if (!user.IsActive) return Error.Forbidden(ErrorCodes.AccountDisabled, "This account is disabled.");
