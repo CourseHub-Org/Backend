@@ -23,6 +23,10 @@ public sealed class AdminController(IAdminService service) : ApiControllerBase
     public async Task<IActionResult> Students([FromQuery] short? enrollmentYear, CancellationToken ct) =>
         Handle(await service.ListStudentsAsync(enrollmentYear, ct), students => Envelope(students));
 
+    [HttpGet("students/{studentId}")]
+    public async Task<IActionResult> Student(string studentId, CancellationToken ct) =>
+        Handle(await service.GetStudentAsync(studentId, ct), student => Envelope(student));
+
     [HttpPut("students/{studentId}/active")]
     public async Task<IActionResult> SetStudentActive(string studentId, [FromBody] SetStudentActiveRequest request, CancellationToken ct) =>
         Handle(await service.SetStudentActiveAsync(studentId, request.IsActive, ct));

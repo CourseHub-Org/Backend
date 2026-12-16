@@ -107,6 +107,28 @@ public sealed class AdminService(
         return Result<IReadOnlyList<ManagedStudentDto>>.Success(result);
     }
 
+    public async Task<Result<ManagedStudentDto>> GetStudentAsync(string studentId, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
+        var student = await users.FindByIdAsync(studentId);
+        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+            return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
+        if (currentUser.IsCohortAdmin && (!currentUser.EnrollmentYear.HasValue || student.EnrollmentYear != currentUser.EnrollmentYear))
+            return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
+
+        var profile = await work.Users.GetWithSpecializationAsync(student.Id, ct);
+        var user = profile ?? student;
+        var now = timeProvider.GetUtcNow();
+        var currentAcademicYear = now.Month >= 9 ? now.Year : now.Year - 1;
+        var level = Math.Clamp(currentAcademicYear - (user.EnrollmentYear ?? currentAcademicYear) + 1, 1, 4);
+        var specialization = user.Specialization is null ? null : new SpecializationSummary(
+            user.Specialization.Id, user.Specialization.Name, user.Specialization.Code);
+        var uploadCount = await work.Users.CountUploadedResourcesAsync(user.Id, ct);
+        return Result<ManagedStudentDto>.Success(new ManagedStudentDto(
+            user.Id, user.FullName, user.Email ?? string.Empty, user.StudentCode ?? string.Empty,
+            user.EnrollmentYear ?? 0, level, user.IsActive, uploadCount, specialization));
+    }
+
     public async Task<Result> SetStudentActiveAsync(string studentId, bool isActive, CancellationToken ct)
     {
         if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
