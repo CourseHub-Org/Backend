@@ -18,6 +18,28 @@ tags:
   - name: Resources
   - name: Administration
 paths:
+  /api/contact:
+    post:
+      tags: [Contact]
+      summary: Send a complaint or question to CourseHub support
+      description: Public endpoint, limited to 5 messages per hour per IP. SMTP must be configured.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, subject, message]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 120 }
+                email: { type: string, format: email, maxLength: 254 }
+                subject: { type: string, minLength: 3, maxLength: 120 }
+                message: { type: string, minLength: 5, maxLength: 3000 }
+      responses:
+        '200': { description: Message sent }
+        '400': { description: Invalid message fields }
+        '429': { description: Rate limit exceeded }
+        '500': { description: Email delivery failed }
   /health:
     get:
       tags: [Health]

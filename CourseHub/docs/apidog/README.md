@@ -63,7 +63,7 @@
 { "email": "ada@example.com", "password": "CourseHub8" }
 ```
 
-الـ access token يرجع في `data.accessToken` ومدته الافتراضية 15 دقيقة. الـ refresh token يوضع في cookie باسم `refreshToken`، HttpOnly ومساره `/api/auth` ومدته الافتراضية 7 أيام. لا يستطيع JavaScript قراءة هذه الـ cookie عمدًا.
+الـ access token يرجع في `data.accessToken` ومدته الافتراضية ساعتان (120 دقيقة). الـ refresh token يوضع في cookie باسم `refreshToken`، HttpOnly ومساره `/api/auth` ومدته الافتراضية 7 أيام. لا يستطيع JavaScript قراءة هذه الـ cookie عمدًا.
 
 ### 3. حفظ الجلسة في المتصفح
 
