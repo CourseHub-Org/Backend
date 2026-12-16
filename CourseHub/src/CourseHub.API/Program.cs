@@ -180,6 +180,7 @@ public sealed class Program
         app.UseHttpsRedirection(); app.UseCors("frontend");
         if (app.Configuration.GetValue<bool>("Swagger:Enabled")) { app.UseSwagger(); app.UseSwaggerUI(); }
         app.UseAuthentication(); app.UseAuthorization(); app.UseRateLimiter();
+        app.UseMiddleware<CourseHub.Middleware.AuditLogMiddleware>();
         app.MapControllers();
         app.MapGet("/health", () => Results.Ok(new { status = "ok" })).AllowAnonymous();
         app.MapGet("/health/ready", async (AppDbContext db, IConfiguration config, CancellationToken ct) =>

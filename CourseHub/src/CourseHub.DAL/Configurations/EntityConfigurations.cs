@@ -4,6 +4,23 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CourseHub.DAL.Configurations;
 
+public sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
+{
+    public void Configure(EntityTypeBuilder<AuditLog> b)
+    {
+        b.ToTable("AuditLogs");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.ActorId).HasMaxLength(450).IsRequired();
+        b.Property(x => x.ActorName).HasMaxLength(150).IsRequired();
+        b.Property(x => x.ActorRole).HasMaxLength(50).IsRequired();
+        b.Property(x => x.HttpMethod).HasMaxLength(10).IsRequired();
+        b.Property(x => x.Path).HasMaxLength(500).IsRequired();
+        b.Property(x => x.OccurredAtUtc).HasColumnType("datetime2");
+        b.HasIndex(x => new { x.OccurredAtUtc, x.Id }).IsDescending(true, true);
+        b.HasIndex(x => x.ActorId);
+    }
+}
+
 public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<ApplicationUser>
 {
     public void Configure(EntityTypeBuilder<ApplicationUser> b)
