@@ -16,6 +16,7 @@ tags:
   - name: Specializations
   - name: Subjects
   - name: Resources
+  - name: Administration
 paths:
   /health:
     get:
@@ -119,6 +120,18 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '429': { $ref: '#/components/responses/RateLimited' }
+  /api/admin/students/{studentId}:
+    get:
+      tags: [Administration]
+      summary: Get a student for profile moderation
+      description: Requires an administrator. Cohort admins can access students from their own enrollment year only.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: studentId, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Student details, status and uploaded file count }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Student not found or outside the administrator's scope }
   /api/specializations:
     get:
       tags: [Specializations]
