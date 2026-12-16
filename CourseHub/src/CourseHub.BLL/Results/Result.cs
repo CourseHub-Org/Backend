@@ -1,6 +1,6 @@
 namespace CourseHub.BLL.Results;
 
-public enum ErrorType { Validation, Unauthorized, Forbidden, NotFound, Conflict, PayloadTooLarge, UnsupportedMediaType, Locked, TooManyRequests, Unexpected }
+public enum ErrorType { Validation, Unauthorized, Forbidden, NotFound, Conflict, PayloadTooLarge, UnsupportedMediaType, Locked, TooManyRequests, ServiceUnavailable, Unexpected }
 
 public sealed record Error(string Code, string Message, ErrorType Type, IReadOnlyDictionary<string, string[]>? Details = null)
 {
@@ -9,6 +9,7 @@ public sealed record Error(string Code, string Message, ErrorType Type, IReadOnl
     public static Error Forbidden(string code = "forbidden", string message = "You are not allowed to perform this action.") => new(code, message, ErrorType.Forbidden);
     public static Error NotFound(string code, string message) => new(code, message, ErrorType.NotFound);
     public static Error Conflict(string code, string message) => new(code, message, ErrorType.Conflict);
+    public static Error ServiceUnavailable(string code, string message) => new(code, message, ErrorType.ServiceUnavailable);
     public static Error Unexpected() => new("internal_error", "An unexpected error occurred.", ErrorType.Unexpected);
 }
 

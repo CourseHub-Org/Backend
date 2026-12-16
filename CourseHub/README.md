@@ -50,6 +50,8 @@ Use User Secrets for local development and environment variables or deployment s
 
 Google sign-in uses Google Identity Services. Create a **Web application** OAuth client in Google Cloud, add the deployed GitHub Pages URL and local development origin to Authorized JavaScript origins, then set the same public client ID in the frontend (`window.CH_GOOGLE_CLIENT_ID`) and backend (`Google__ClientId`). The API validates the Google ID token's signature and audience. New students complete their student code, enrollment year, and specialization after choosing Google. No Google client secret is used in this ID-token flow.
 
+Email-and-password registration requires SMTP delivery. Configure `Email__SmtpHost`, `Email__Port`, `Email__Username`, `Email__Password`, `Email__FromAddress`, and `Email__FromName` in local User Secrets or the hosting provider's environment variables; `Email__EnableSsl` defaults to `true`. Never commit SMTP credentials. The API sends a 6-digit code valid for 10 minutes, limits attempts, and blocks password login until the address is verified. Successful verification signs the user in.
+
 
 
 
@@ -77,6 +79,6 @@ In GitHub, open **Repository → Settings → Secrets and variables → Actions 
 
 - `MONSTERASP_PUBLISH_PROFILE`: paste the full contents of the `.publishSettings` file downloaded from the MonsterASP **Deploy → Visual Studio access** card. Do not commit the profile file or paste its contents into issues, chat, or source files.
 
-Set the application configuration in MonsterASP **Website → Scripting → Environment variables**. The SQL Server database configured for this site is `db88049` on `db88049.databaseasp.net`; set `ConnectionStrings__DefaultConnection` to the Local Access connection string using the database password from your password manager. Also configure `ASPNETCORE_ENVIRONMENT=Production`, `Jwt__Key`, `SeedAdmin__Email`, `SeedAdmin__Password`, and `SeedAdmin__FullName`. Set `Database__AutoMigrate=true` for the first startup when applying the existing EF Core migration, then set it to `false` after the database is initialized. Set `Cors__AllowedOrigins__0` to the deployed frontend origin when known.
+Set the application configuration in MonsterASP **Website → Scripting → Environment variables**. The SQL Server database configured for this site is `db88049` on `db88049.databaseasp.net`; set `ConnectionStrings__DefaultConnection` to the Local Access connection string using the database password from your password manager. Also configure `ASPNETCORE_ENVIRONMENT=Production`, `Jwt__Key`, `SeedAdmin__Email`, `SeedAdmin__Password`, and `SeedAdmin__FullName`. For email OTP, configure `Email__SmtpHost`, `Email__Port`, `Email__Username`, `Email__Password`, `Email__FromAddress`, and `Email__FromName` here. Set `Database__AutoMigrate=true` for the first startup when applying the existing EF Core migration, then set it to `false` after the database is initialized. Set `Cors__AllowedOrigins__0` to the deployed frontend origin when known.
 
 Never put the SQL password, JWT signing key, or administrator password in GitHub or a committed appsettings file. The database Local Access hostname is intended for the hosted website; do not use it from GitHub-hosted runners. After the required secrets and website environment variables are set, pushing to `Develop` starts deployment to `https://coursehub-app.runasp.net`.

@@ -34,6 +34,11 @@ public interface ITokenService
     string Hash(string raw);
 }
 
+public interface IEmailSender
+{
+    Task SendRegistrationCodeAsync(string email, string fullName, string code, CancellationToken ct);
+}
+
 public interface IAdminService
 {
     Task<Result<UserDto>> CreateCohortAdminAsync(CreateCohortAdminRequest request, CancellationToken ct);
@@ -45,7 +50,9 @@ public interface IAdminService
 
 public interface IAuthService
 {
-    Task<Result<UserDto>> RegisterAsync(RegisterRequest request, CancellationToken ct);
+    Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, CancellationToken ct);
+    Task<Result<AuthSession>> VerifyRegistrationEmailAsync(RegistrationEmailCodeRequest request, CancellationToken ct);
+    Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, CancellationToken ct);
     Task<Result<AuthSession>> LoginAsync(LoginRequest request, string? ip, CancellationToken ct);
     Task<Result<GoogleSignInOutcome>> GoogleLoginAsync(GoogleIdentity identity, string? ip, CancellationToken ct);
     Task<Result<AuthSession>> CompleteGoogleRegistrationAsync(GoogleIdentity identity, GoogleStudentProfileRequest request, string? ip, CancellationToken ct);
