@@ -157,6 +157,9 @@ public sealed class AuthService(
         var check = await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (check.IsLockedOut) return new Error(ErrorCodes.LockedOut, "Too many failed attempts. Try again later.", ErrorType.Locked);
         if (!check.Succeeded) return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
+        if (!IsGmailAddress(user.Email) &&
+            (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.CohortAdmin)))
+            return Error.Forbidden("gmail_required", "Student and cohort administrator accounts must use a @gmail.com address.");
         if (!user.EmailConfirmed && await users.IsInRoleAsync(user, Domain.Constants.Roles.Student))
             return Error.Forbidden("email_not_verified", "Verify your email before signing in.");
         logger.LogInformation("User {UserId} logged in from {Ip}", user.Id, ip);
@@ -189,6 +192,9 @@ public sealed class AuthService(
         if (user is null)
             return GoogleSignInOutcomeResult(new GoogleSignInOutcome(true, identity.Email, identity.FullName, null));
         if (!user.IsActive) return Error.Forbidden(ErrorCodes.AccountDisabled, "This account is disabled.");
+        if (!IsGmailAddress(user.Email) &&
+            (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.CohortAdmin)))
+            return Error.Forbidden("gmail_required", "Student and cohort administrator accounts must use a @gmail.com address.");
 
         logger.LogInformation("User {UserId} signed in with Google from {Ip}", user.Id, ip);
         var session = await CreateSessionAsync(user, ct);
