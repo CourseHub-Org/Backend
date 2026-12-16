@@ -16,7 +16,19 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
 
     [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("register")]
     public async Task<IActionResult> Register(RegisterRequest request, CancellationToken ct) =>
-        Handle(await auth.RegisterAsync(request, ct), user => Envelope(user, StatusCodes.Status201Created));
+        Handle(await auth.RegisterAsync(request, ct), outcome => Envelope(outcome));
+
+    [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("register/verify")]
+    public async Task<IActionResult> VerifyRegistrationEmail(RegistrationEmailCodeRequest request, CancellationToken ct) =>
+        Handle(await auth.VerifyRegistrationEmailAsync(request, ct), session =>
+        {
+            WriteCookie(session.RefreshToken, session.RefreshExpiresAtUtc);
+            return Envelope(session.Response);
+        });
+
+    [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("register/resend")]
+    public async Task<IActionResult> ResendRegistrationEmailCode(RegistrationEmailRequest request, CancellationToken ct) =>
+        Handle(await auth.ResendRegistrationEmailCodeAsync(request, ct), outcome => Envelope(outcome));
 
     [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct)

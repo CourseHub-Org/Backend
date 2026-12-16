@@ -16,6 +16,7 @@ namespace CourseHub.BLL.Services;
 public sealed class AuthService(
     UserManager<ApplicationUser> users,
     SignInManager<ApplicationUser> signIn,
+    IEmailSender emailSender,
     IUnitOfWork unitOfWork,
     ITokenService tokens,
     IValidator<RegisterRequest> registerValidator,
@@ -26,14 +27,22 @@ public sealed class AuthService(
 {
     private const string TokenProvider = "CourseHub";
     private const string TokenName = "refreshToken";
+    private const string RegistrationOtpTokenName = "registrationOtp";
+    private const int RegistrationOtpLifetimeSeconds = 600;
+    private const int RegistrationOtpMaxAttempts = 5;
 
-    public async Task<Result<UserDto>> RegisterAsync(RegisterRequest request, CancellationToken ct)
+    public async Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, CancellationToken ct)
     {
         var validation = await registerValidator.ValidateAsync(request, ct);
         if (!validation.IsValid) return Error.Validation(Details(validation.Errors));
         var email = request.Email.Trim().ToLowerInvariant();
-        if (await users.FindByEmailAsync(email) is not null)
-            return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists.");
+        var existingUser = await users.FindByEmailAsync(email);
+        if (existingUser is not null)
+        {
+            if (existingUser.EmailConfirmed)
+                return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists.");
+            return await IssueRegistrationCodeAsync(existingUser, ct);
+        }
         if (await unitOfWork.Users.StudentCodeExistsAsync(request.StudentCode, ct))
             return Error.Conflict(ErrorCodes.StudentCodeTaken, "A student with this code already exists.");
         var specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId, ct);
@@ -55,7 +64,79 @@ public sealed class AuthService(
             logger.LogError("Could not assign Student role to new user {UserId}", user.Id);
             return Error.Unexpected();
         }
-        return ToDto(user, Domain.Constants.Roles.Student, specialization, timeProvider.GetUtcNow());
+        return await IssueRegistrationCodeAsync(user, ct);
+    }
+
+    public async Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, CancellationToken ct)
+    {
+        var email = request.Email.Trim().ToLowerInvariant();
+        var user = await users.FindByEmailAsync(email);
+        if (user is null || user.EmailConfirmed)
+            return new RegistrationEmailCodeResponse(email, RegistrationOtpLifetimeSeconds);
+        return await IssueRegistrationCodeAsync(user, ct);
+    }
+
+    public async Task<Result<AuthSession>> VerifyRegistrationEmailAsync(RegistrationEmailCodeRequest request, CancellationToken ct)
+    {
+        if (request.Code.Length != 6 || request.Code.Any(character => !char.IsAsciiDigit(character)))
+            return Error.Validation(new Dictionary<string, string[]> { ["code"] = ["Enter the 6-digit verification code."] });
+        var email = request.Email.Trim().ToLowerInvariant();
+        var user = await users.FindByEmailAsync(email);
+        if (user is null || user.EmailConfirmed)
+            return Error.Unauthorized("registration_otp_invalid", "The verification code is invalid or expired.");
+
+        var stored = await users.GetAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName);
+        var parts = stored?.Split('|');
+        if (parts is null || parts.Length != 3 || !long.TryParse(parts[1], out var expiryTicks) || !int.TryParse(parts[2], out var attempts))
+            return Error.Unauthorized("registration_otp_expired", "The verification code expired. Request a new code.");
+        if (attempts >= RegistrationOtpMaxAttempts)
+            return new Error("registration_otp_locked", "Too many incorrect codes. Request a new code.", ErrorType.Locked);
+        if (new DateTime(expiryTicks, DateTimeKind.Utc) <= timeProvider.GetUtcNow())
+            return Error.Unauthorized("registration_otp_expired", "The verification code expired. Request a new code.");
+
+        var expectedHash = HashRegistrationCode(user.Id, request.Code.Trim());
+        if (!FixedTimeEquals(parts[0], expectedHash))
+        {
+            var updated = $"{parts[0]}|{parts[1]}|{attempts + 1}";
+            var saved = await users.SetAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName, updated);
+            if (!saved.Succeeded) return Error.Unexpected();
+            return Error.Unauthorized("registration_otp_invalid", "The verification code is incorrect.");
+        }
+
+        user.EmailConfirmed = true;
+        var confirmed = await users.UpdateAsync(user);
+        if (!confirmed.Succeeded) return Error.Unexpected();
+        await users.RemoveAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName);
+        logger.LogInformation("Email verified for user {UserId}", user.Id);
+        return await CreateSessionAsync(user, ct);
+    }
+
+    private async Task<Result<RegistrationEmailCodeResponse>> IssueRegistrationCodeAsync(ApplicationUser user, CancellationToken ct)
+    {
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        var expiresAt = timeProvider.GetUtcNow().AddSeconds(RegistrationOtpLifetimeSeconds).UtcDateTime;
+        var tokenValue = $"{HashRegistrationCode(user.Id, code)}|{expiresAt.Ticks}|0";
+        var saved = await users.SetAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName, tokenValue);
+        if (!saved.Succeeded) return Error.Unexpected();
+
+        try
+        {
+            await emailSender.SendRegistrationCodeAsync(user.Email!, user.FullName, code, ct);
+            return new RegistrationEmailCodeResponse(user.Email!, RegistrationOtpLifetimeSeconds);
+        }
+        catch (Exception ex)
+        {
+            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName);
+            logger.LogError("Registration verification email could not be sent ({ExceptionType})", ex.GetType().Name);
+            return Error.ServiceUnavailable("email_delivery_unavailable", "Email verification is temporarily unavailable. Try again later.");
+        }
+    }
+
+    private string HashRegistrationCode(string userId, string code)
+    {
+        var key = Encoding.UTF8.GetBytes(jwt.Value.Key);
+        var payload = Encoding.UTF8.GetBytes($"{userId}:{code}");
+        return Convert.ToHexString(HMACSHA256.HashData(key, payload));
     }
 
     public async Task<Result<AuthSession>> LoginAsync(LoginRequest request, string? ip, CancellationToken ct)
@@ -69,6 +150,7 @@ public sealed class AuthService(
         var check = await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (check.IsLockedOut) return new Error(ErrorCodes.LockedOut, "Too many failed attempts. Try again later.", ErrorType.Locked);
         if (!check.Succeeded) return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
+        if (!user.EmailConfirmed) return Error.Forbidden("email_not_verified", "Verify your email before signing in.");
         logger.LogInformation("User {UserId} logged in from {Ip}", user.Id, ip);
         return await CreateSessionAsync(user, ct);
     }
@@ -84,6 +166,13 @@ public sealed class AuthService(
                 var linked = await users.AddLoginAsync(user, new UserLoginInfo("Google", identity.Subject, "Google"));
                 if (!linked.Succeeded)
                     return Error.Conflict(ErrorCodes.EmailTaken, "This Google account could not be linked to the existing account.");
+                if (!user.EmailConfirmed)
+                {
+                    user.EmailConfirmed = true;
+                    var confirmed = await users.UpdateAsync(user);
+                    if (!confirmed.Succeeded) return Error.Unexpected();
+                    await users.RemoveAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName);
+                }
             }
         }
 

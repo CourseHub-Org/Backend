@@ -24,7 +24,7 @@ public abstract class ApiControllerBase : ControllerBase
     {
         ErrorType.Validation => 400, ErrorType.Unauthorized => 401, ErrorType.Forbidden => 403, ErrorType.NotFound => 404,
         ErrorType.Conflict => 409, ErrorType.PayloadTooLarge => 413, ErrorType.UnsupportedMediaType => 415,
-        ErrorType.Locked => 423, ErrorType.TooManyRequests => 429, _ => 500
+        ErrorType.Locked => 423, ErrorType.TooManyRequests => 429, ErrorType.ServiceUnavailable => 503, _ => 500
     };
 
     protected IActionResult Envelope<T>(T data, int status = 200) => StatusCode(status, new ApiResponse<T>(true, data, null, HttpContext.TraceIdentifier));

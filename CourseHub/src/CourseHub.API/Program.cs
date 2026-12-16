@@ -49,6 +49,7 @@ public sealed class Program
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<ICurrentUser, CourseHub.Services.CurrentUser>();
         builder.Services.AddScoped<ITokenService, CourseHub.Services.JwtTokenService>();
+        builder.Services.AddScoped<IEmailSender, CourseHub.Services.SmtpEmailSender>();
 
         builder.Services.AddIdentityCore<ApplicationUser>(options =>
         {
