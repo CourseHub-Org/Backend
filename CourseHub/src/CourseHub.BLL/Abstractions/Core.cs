@@ -47,6 +47,7 @@ public interface IAdminService
     Task<Result<IReadOnlyList<ManagedStudentDto>>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
     Task<Result<ManagedStudentDto>> GetStudentAsync(string studentId, CancellationToken ct);
     Task<Result> SetStudentActiveAsync(string studentId, bool isActive, CancellationToken ct);
+    Task<Result> DeleteStudentAsync(string studentId, CancellationToken ct);
 }
 
 public interface IAuthService
@@ -86,6 +87,7 @@ public interface IResourceService
     Task<Result<PagedResult<ResourceDto>>> SearchAsync(string? query, string? order, int? subjectId, ResourceCategory? category, int page, int pageSize, bool isAdmin, CancellationToken ct);
     Task<Result<ResourceDto>> GetAsync(int id, bool isAdmin, CancellationToken ct);
     Task<Result<ResourceDto>> UploadAsync(ResourceUpload request, CancellationToken ct);
+    Task<Result<ResourceDto>> UpdateMetadataAsync(int id, ResourceMetadataUpdate request, CancellationToken ct);
     Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct);
     Task<Result> DeleteAsync(int id, CancellationToken ct);
 }

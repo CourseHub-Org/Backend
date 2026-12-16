@@ -12,6 +12,8 @@ public sealed class UnitOfWork(AppDbContext db, SpecializationRepository special
     public ISubjectRepository Subjects => subjects;
     public IResourceRepository Resources => resources;
     public IUserRepository Users => users;
+    public async Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct) =>
+        new UnitOfWorkTransaction(await db.Database.BeginTransactionAsync(ct));
 
     public async Task<int> SaveChangesAsync(CancellationToken ct)
     {
@@ -30,6 +32,12 @@ public sealed class UnitOfWork(AppDbContext db, SpecializationRepository special
         for (Exception? current = ex; current is not null; current = current.InnerException)
             if (current is SqlException sql) return sql;
         return null;
+    }
+
+    private sealed class UnitOfWorkTransaction(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction) : IUnitOfWorkTransaction
+    {
+        public Task CommitAsync(CancellationToken ct) => transaction.CommitAsync(ct);
+        public ValueTask DisposeAsync() => transaction.DisposeAsync();
     }
 }
 

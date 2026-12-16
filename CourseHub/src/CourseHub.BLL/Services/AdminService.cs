@@ -6,6 +6,7 @@ using CourseHub.BLL.Results;
 using CourseHub.Domain.Constants;
 using CourseHub.Domain.Entities;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Logging;
 
 namespace CourseHub.BLL.Services;
 
@@ -13,7 +14,9 @@ public sealed class AdminService(
     UserManager<ApplicationUser> users,
     IUnitOfWork work,
     ICurrentUser currentUser,
-    TimeProvider timeProvider) : IAdminService
+    TimeProvider timeProvider,
+    IFileStorage storage,
+    Microsoft.Extensions.Logging.ILogger<AdminService> logger) : IAdminService
 {
     public async Task<Result<UserDto>> CreateCohortAdminAsync(CreateCohortAdminRequest request, CancellationToken ct)
     {
@@ -166,6 +169,31 @@ public sealed class AdminService(
         student.IsActive = isActive;
         var result = await users.UpdateAsync(student);
         if (!result.Succeeded) return Error.Unexpected();
+        return Result.Success();
+    }
+
+    public async Task<Result> DeleteStudentAsync(string studentId, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        var student = await users.FindByIdAsync(studentId);
+        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+            return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
+
+        var resources = await work.Resources.ListByUploaderAsync(student.Id, ct);
+        var storedFiles = resources.Select(resource => resource.StoredFileName).ToArray();
+        await using (var transaction = await work.BeginTransactionAsync(ct))
+        {
+            foreach (var resource in resources) work.Resources.Remove(resource);
+            var deleted = await users.DeleteAsync(student);
+            if (!deleted.Succeeded) return Error.Unexpected();
+            await transaction.CommitAsync(ct);
+        }
+
+        foreach (var storedFile in storedFiles)
+        {
+            try { await storage.DeleteAsync(storedFile, ct); }
+            catch (Exception ex) { logger.LogWarning(ex, "Could not remove stored file {StoredFile} for deleted student {StudentId}", storedFile, studentId); }
+        }
         return Result.Success();
     }
 

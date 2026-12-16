@@ -35,5 +35,9 @@ public sealed class AdminController(IAdminService service) : ApiControllerBase
     public async Task<IActionResult> SetStudentActive(string studentId, [FromBody] SetStudentActiveRequest request, CancellationToken ct) =>
         Handle(await service.SetStudentActiveAsync(studentId, request.IsActive, ct));
 
+    [HttpDelete("students/{studentId}"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> DeleteStudent(string studentId, CancellationToken ct) =>
+        Handle(await service.DeleteStudentAsync(studentId, ct));
+
     public sealed record SetStudentActiveRequest(bool IsActive);
 }

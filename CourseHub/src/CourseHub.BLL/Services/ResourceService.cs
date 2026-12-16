@@ -15,6 +15,11 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
 {
     private const string PdfContentType = "application/pdf";
     private const string DownloadContentType = "application/octet-stream";
+    private static readonly IReadOnlyDictionary<string, (string ContentType, string Extension)> ImageTypes = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase)
+    {
+        [".jpg"] = ("image/jpeg", ".jpg"), [".jpeg"] = ("image/jpeg", ".jpg"),
+        [".png"] = ("image/png", ".png"), [".webp"] = ("image/webp", ".webp")
+    };
 
     public async Task<Result<PagedResult<ResourceDto>>> ListBySubjectAsync(int subjectId, string? order, int page, int pageSize, bool isAdmin, CancellationToken ct)
     {
@@ -49,14 +54,17 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
-        if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF or HTML file is required.", ErrorType.Validation);
+        if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF, HTML, or image file is required.", ErrorType.Validation);
         if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 5 MiB limit.", ErrorType.PayloadTooLarge);
         var extension = Path.GetExtension(request.FileName);
         var isPdf = string.Equals(extension, ".pdf", StringComparison.OrdinalIgnoreCase);
         var isHtml = string.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase)
             || string.Equals(extension, ".htm", StringComparison.OrdinalIgnoreCase);
-        if ((!isPdf && !isHtml) || (isPdf && !string.Equals(request.ContentType, PdfContentType, StringComparison.OrdinalIgnoreCase)))
-            return new Error(ErrorCodes.UnsupportedFileType, "Only PDF and HTML files are supported.", ErrorType.UnsupportedMediaType);
+        var isImage = ImageTypes.TryGetValue(extension, out var imageType);
+        if ((!isPdf && !isHtml && !isImage)
+            || (isPdf && !string.Equals(request.ContentType, PdfContentType, StringComparison.OrdinalIgnoreCase))
+            || (isImage && !string.Equals(request.ContentType, imageType.ContentType, StringComparison.OrdinalIgnoreCase)))
+            return new Error(ErrorCodes.UnsupportedFileType, "Only PDF, HTML, JPG, PNG, and WEBP files are supported.", ErrorType.UnsupportedMediaType);
         if (errors.Count > 0) return Error.Validation(errors);
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
@@ -68,11 +76,14 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (bytes.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 5 MiB limit.", ErrorType.PayloadTooLarge);
         if (isPdf && (bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)))
             return new Error(ErrorCodes.InvalidPdfSignature, "The file does not have a valid PDF signature.", ErrorType.UnsupportedMediaType);
+        if (isImage && !HasValidImageSignature(bytes, imageType.ContentType))
+            return new Error(ErrorCodes.UnsupportedFileType, "The image content does not match its file type.", ErrorType.UnsupportedMediaType);
         var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
         if (await work.Resources.HashExistsAsync(request.SubjectId, hash, ct)) return Error.Conflict(ErrorCodes.DuplicateResource, "A resource with the same content already exists in this subject.");
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        var relative = $"{now:yyyy}/{now:MM}/{Guid.NewGuid():N}{(isPdf ? ".pdf" : ".html")}";
+        var storedExtension = isPdf ? ".pdf" : isHtml ? ".html" : imageType.Extension;
+        var relative = $"{now:yyyy}/{now:MM}/{Guid.NewGuid():N}{storedExtension}";
         var safeName = SanitizeFileName(request.FileName);
         await using var stream = new MemoryStream(bytes, writable: false);
         await storage.SaveAsync(stream, relative, ct);
@@ -80,7 +91,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         {
             Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
             AcademicYear = request.AcademicYear, OriginalFileName = safeName, StoredFileName = relative,
-            ContentType = isPdf ? PdfContentType : DownloadContentType, FileSize = bytes.LongLength, ContentHash = hash, UploadedAt = now,
+            ContentType = isPdf ? PdfContentType : isImage ? imageType.ContentType : DownloadContentType, FileSize = bytes.LongLength, ContentHash = hash, UploadedAt = now,
             UploadedById = currentUser.UserId, SubjectId = request.SubjectId
         };
         try
@@ -103,6 +114,32 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         return Map(details ?? resource);
     }
 
+    public async Task<Result<ResourceDto>> UpdateMetadataAsync(int id, ResourceMetadataUpdate request, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
+        if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
+        if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
+        if (errors.Count > 0) return Error.Validation(errors);
+        var resource = await work.Resources.GetTrackedAsync(id, ct);
+        if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
+        if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(resource.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
+        var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
+        if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
+        if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(request.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
+        if (await work.Resources.HashExistsAsync(request.SubjectId, resource.ContentHash, ct, id))
+            return Error.Conflict(ErrorCodes.DuplicateResource, "A resource with the same content already exists in this subject.");
+        resource.Title = request.Title.Trim();
+        resource.Description = request.Description?.Trim();
+        resource.Category = request.Category;
+        resource.AcademicYear = request.AcademicYear;
+        resource.SubjectId = request.SubjectId;
+        await work.SaveChangesAsync(ct);
+        var details = await work.Resources.GetWithDetailsAsync(id, ct);
+        return Map(details ?? resource);
+    }
+
     public async Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct)
     {
         var resource = await work.Resources.GetWithDetailsAsync(id, ct);
@@ -112,7 +149,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
             logger.LogError("Stored file for resource {ResourceId} is missing", id);
             return Error.NotFound(ErrorCodes.FileMissing, "The stored file is missing.");
         }
-        return new ResourceDownload(await storage.OpenReadAsync(resource.StoredFileName, ct), resource.OriginalFileName, PdfContentType);
+        return new ResourceDownload(await storage.OpenReadAsync(resource.StoredFileName, ct), resource.OriginalFileName, resource.ContentType);
     }
 
     public async Task<Result> DeleteAsync(int id, CancellationToken ct)
@@ -135,8 +172,16 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         return string.IsNullOrWhiteSpace(name) ? "resource.pdf" : name;
     }
 
+    private static bool HasValidImageSignature(ReadOnlySpan<byte> bytes, string contentType) => contentType switch
+    {
+        "image/jpeg" => bytes.Length >= 3 && bytes[0] == 0xFF && bytes[1] == 0xD8 && bytes[2] == 0xFF,
+        "image/png" => bytes.Length >= 8 && bytes[..8].SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }),
+        "image/webp" => bytes.Length >= 12 && bytes[..4].SequenceEqual("RIFF"u8) && bytes.Slice(8, 4).SequenceEqual("WEBP"u8),
+        _ => false
+    };
+
     private static ResourceDto Map(Resource r) => new(r.Id, r.Title, r.Description, r.Category, r.AcademicYear, r.OriginalFileName, r.FileSize, r.UploadedAt,
         new ResourceUploaderDto(r.UploadedBy?.Id ?? r.UploadedById, r.UploadedBy?.FullName ?? string.Empty),
-        new ResourceSubjectDto(r.Subject?.Id ?? r.SubjectId, r.Subject?.Code ?? string.Empty, r.Subject?.Name ?? string.Empty));
+        new ResourceSubjectDto(r.Subject?.Id ?? r.SubjectId, r.Subject?.Code ?? string.Empty, r.Subject?.Name ?? string.Empty), r.ContentType);
 }
 
