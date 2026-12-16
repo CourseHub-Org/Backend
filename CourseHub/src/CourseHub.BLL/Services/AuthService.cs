@@ -117,6 +117,15 @@ public sealed class AuthService(
         return Result.Success();
     }
 
+    public async Task<Result> ChangePasswordAsync(string userId, ChangePasswordRequest request, CancellationToken ct)
+    {
+        var user = await users.FindByIdAsync(userId);
+        if (user is null) return Error.NotFound(ErrorCodes.NotFound, "The account was not found.");
+
+        var changed = await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword);
+        return changed.Succeeded ? Result.Success() : Error.Validation(IdentityDetails(changed));
+    }
+
     public async Task<Result<UserDto>> MeAsync(string userId, CancellationToken ct)
     {
         var user = await unitOfWork.Users.GetWithSpecializationAsync(userId, ct);
