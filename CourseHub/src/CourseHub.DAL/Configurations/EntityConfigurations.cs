@@ -4,6 +4,17 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CourseHub.DAL.Configurations;
 
+public sealed class BlacklistedEmailConfiguration : IEntityTypeConfiguration<BlacklistedEmail>
+{
+    public void Configure(EntityTypeBuilder<BlacklistedEmail> b)
+    {
+        b.ToTable("BlacklistedEmails");
+        b.HasKey(x => x.NormalizedEmail);
+        b.Property(x => x.NormalizedEmail).HasMaxLength(256).IsRequired();
+        b.Property(x => x.BlacklistedAtUtc).HasColumnType("datetime2");
+    }
+}
+
 public sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
 {
     public void Configure(EntityTypeBuilder<AuditLog> b)

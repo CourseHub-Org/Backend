@@ -50,6 +50,8 @@ public interface IUserRepository
     Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct);
     Task<ApplicationUser?> FindByRefreshTokenHashAsync(string hash, CancellationToken ct);
     Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct);
+    Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct);
+    Task AddBlacklistedEmailAsync(string normalizedEmail, DateTime blacklistedAtUtc, CancellationToken ct);
 }
 public interface IUnitOfWork
 {

@@ -119,6 +119,17 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
          select user).FirstOrDefaultAsync(ct);
     public Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct) =>
         Db.Users.AsNoTracking().AnyAsync(x => x.IsIpBanned && x.LastKnownIpAddress == ipAddress, ct);
+    public Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct) =>
+        Db.BlacklistedEmails.AsNoTracking().AnyAsync(x => x.NormalizedEmail == normalizedEmail, ct);
+    public async Task AddBlacklistedEmailAsync(string normalizedEmail, DateTime blacklistedAtUtc, CancellationToken ct)
+    {
+        if (await IsEmailBlacklistedAsync(normalizedEmail, ct)) return;
+        await Db.BlacklistedEmails.AddAsync(new BlacklistedEmail
+        {
+            NormalizedEmail = normalizedEmail,
+            BlacklistedAtUtc = blacklistedAtUtc
+        }, ct);
+    }
 }
 
 

@@ -40,6 +40,8 @@ public sealed class AuthService(
         var validation = await registerValidator.ValidateAsync(request, ct);
         if (!validation.IsValid) return Error.Validation(Details(validation.Errors));
         var email = request.Email.Trim().ToLowerInvariant();
+        if (await unitOfWork.Users.IsEmailBlacklistedAsync(email.ToUpperInvariant(), ct))
+            return Error.Forbidden("email_blacklisted", "This email is blocked from registering.");
         var existingUser = await users.FindByEmailAsync(email);
         if (existingUser is not null)
         {
@@ -259,6 +261,8 @@ public sealed class AuthService(
 
         if (user is null && !GmailAddress.IsValid(identity.Email))
             return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Google registration requires a @gmail.com address."] });
+        if (user is null && await unitOfWork.Users.IsEmailBlacklistedAsync(identity.Email.Trim().ToUpperInvariant(), ct))
+            return Error.Forbidden("email_blacklisted", "This email is blocked from registering.");
         if (user is null)
             return GoogleSignInOutcomeResult(new GoogleSignInOutcome(true, identity.Email, identity.FullName, null));
         if (!user.IsActive || user.IsBanned) return Error.Forbidden(user.IsBanned ? "account_banned" : ErrorCodes.AccountDisabled, "This account is disabled.");
@@ -292,6 +296,8 @@ public sealed class AuthService(
             if (!existingLogin.IsActive || existingLogin.IsBanned) return Error.Forbidden(existingLogin.IsBanned ? "account_banned" : ErrorCodes.AccountDisabled, "This account is disabled.");
             return await CreateSessionAsync(existingLogin, ct);
         }
+        if (await unitOfWork.Users.IsEmailBlacklistedAsync(identity.Email.Trim().ToUpperInvariant(), ct))
+            return Error.Forbidden("email_blacklisted", "This email is blocked from registering.");
         if (await users.FindByEmailAsync(identity.Email) is not null)
             return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists. Sign in with Google to connect it.");
         if (await unitOfWork.Users.StudentCodeExistsAsync(request.StudentCode, ct))

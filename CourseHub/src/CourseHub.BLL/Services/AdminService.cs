@@ -31,6 +31,8 @@ public sealed class AdminService(
         var email = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(email) || !new EmailAddressAttribute().IsValid(email) || !GmailAddress.IsValid(email))
             errors["email"] = ["A valid Gmail address ending with @gmail.com is required."];
+        else if (await work.Users.IsEmailBlacklistedAsync(email.ToUpperInvariant(), ct))
+            errors["email"] = ["This email is blocked from creating accounts."];
         if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8)
             errors["password"] = ["Password must contain at least 8 characters."];
         if (string.IsNullOrWhiteSpace(request.StudentCode) || !System.Text.RegularExpressions.Regex.IsMatch(request.StudentCode, @"^\d{8}$"))
@@ -327,6 +329,8 @@ public sealed class AdminService(
         var storedFiles = resources.Select(resource => resource.StoredFileName).ToArray();
         await using (var transaction = await work.BeginTransactionAsync(ct))
         {
+            if (!string.IsNullOrWhiteSpace(student.Email))
+                await work.Users.AddBlacklistedEmailAsync(student.Email.Trim().ToUpperInvariant(), timeProvider.GetUtcNow().UtcDateTime, ct);
             foreach (var resource in resources) work.Resources.Remove(resource);
             var deleted = await users.DeleteAsync(student);
             if (!deleted.Succeeded) return Error.Unexpected();
