@@ -39,8 +39,8 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
     private async Task<Error?> ValidateAsync(string title, int subjectId, CancellationToken ct)
     {
         if (!user.IsAuthenticated || string.IsNullOrWhiteSpace(user.UserId)) return Error.Unauthorized();
-        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200)
-            return Error.Validation(new Dictionary<string, string[]> { ["title"] = ["Title is required and must not exceed 200 characters."] });
+        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > Limits.MaxResourceTitleLength)
+            return Error.Validation(new Dictionary<string, string[]> { ["title"] = ["العنوان مطلوب ولازم ميعديش 50 حرف."] });
         if (!await db.Subjects.AnyAsync(s => s.Id == subjectId && s.IsActive, ct))
             return Error.NotFound("subject_not_found", "Subject not found.");
         var normalized = title.Trim().ToUpperInvariant();

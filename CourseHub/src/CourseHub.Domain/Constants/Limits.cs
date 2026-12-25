@@ -14,4 +14,5 @@ public static class Limits
     public const long MaxUploadRequestSizeBytes = 4 * 1024 * 1024;
     public const long MaxUserUploadBytes = 50 * 1024 * 1024;
     public const int MaxPageSize = 50;
+    public const int MaxResourceTitleLength = 50;
 }

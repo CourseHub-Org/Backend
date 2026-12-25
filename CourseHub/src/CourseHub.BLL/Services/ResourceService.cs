@@ -44,7 +44,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
         if (currentUser.Role != Roles.Student && currentUser.Role != Roles.Admin && !currentUser.IsCohortAdmin) return Error.Forbidden();
         var errors = new Dictionary<string, string[]>();
-        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > Limits.MaxResourceTitleLength) errors["title"] = ["العنوان مطلوب ولازم ميعديش 50 حرف."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
         if (request.AcademicYear is short year && !IsValidAcademicYear(year)) errors["academicYear"] = ["Academic year is invalid."];
@@ -121,7 +121,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (!string.Equals(currentUser.Role, Roles.Student, StringComparison.Ordinal)
             && !string.Equals(currentUser.Role, Roles.Admin, StringComparison.Ordinal)
             && !currentUser.IsCohortAdmin) return Error.Forbidden();
-        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > Limits.MaxResourceTitleLength) errors["title"] = ["العنوان مطلوب ولازم ميعديش 50 حرف."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
         if (request.AcademicYear is short uploadYear && !IsValidAcademicYear(uploadYear)) errors["academicYear"] = ["Enter a four-digit academic year between 2000 and next year."];
@@ -201,7 +201,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     {
         if (!currentUser.IsAuthenticated) return Error.Unauthorized();
         var errors = new Dictionary<string, string[]>();
-        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > Limits.MaxResourceTitleLength) errors["title"] = ["العنوان مطلوب ولازم ميعديش 50 حرف."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
         if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
         if (request.AcademicYear is short updateYear && !IsValidAcademicYear(updateYear)) errors["academicYear"] = ["Enter a four-digit academic year between 2000 and next year."];
