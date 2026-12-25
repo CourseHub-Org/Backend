@@ -16,8 +16,34 @@ tags:
   - name: Specializations
   - name: Subjects
   - name: Resources
+  - name: AI Assistant
   - name: Administration
 paths:
+  /api/ai-assistant/analyze:
+    post:
+      tags: [AI Assistant]
+      summary: Analyze a PDF, image, or DOCX file with Gemini
+      description: Requires a Student, Admin, or CohortAdmin JWT. Maximum file size is 10 MiB; rate limited to 10 requests per account per hour. Gemini API key must be configured on the server.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file, prompt]
+              properties:
+                file: { type: string, format: binary, description: PDF, JPG, PNG, WEBP, or DOCX file up to 10 MiB }
+                prompt: { type: string, minLength: 3, maxLength: 2000, example: Summarize the key ideas in this file. }
+      responses:
+        '200': { description: AI-generated analysis returned in the standard API envelope }
+        '400': { description: Missing prompt or invalid file }
+        '401': { description: Missing or expired JWT }
+        '403': { description: User role is not allowed }
+        '413': { description: File is larger than 10 MiB }
+        '429': { description: AI request rate limit exceeded }
+        '503': { description: Gemini key is missing or the provider is unavailable }
   /api/contact:
     post:
       tags: [Contact]
