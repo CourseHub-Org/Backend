@@ -47,6 +47,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (errors.Count > 0) return Error.Validation(errors);
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
+        if (await work.Resources.TitleExistsAsync(request.SubjectId, request.Title, ct)) return DuplicateTitle();
         if (request.ParentResourceId is int parentId)
         {
             var parent = await work.Resources.GetWithDetailsAsync(parentId, ct);
@@ -70,7 +71,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
             await work.Resources.AddAsync(resource, ct);
             await work.SaveChangesAsync(ct);
         }
-        catch (UniqueConstraintViolationException) { return Error.Conflict(ErrorCodes.DuplicateResource, "This link already exists in this subject."); }
+        catch (UniqueConstraintViolationException ex) { return ex.IndexName == "IX_Resources_SubjectId_NormalizedTitle" ? DuplicateTitle() : Error.Conflict(ErrorCodes.DuplicateResource, "This link already exists in this subject."); }
         return Map(await work.Resources.GetWithDetailsAsync(resource.Id, ct) ?? resource);
     }
 
@@ -125,6 +126,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (errors.Count > 0) return Error.Validation(errors);
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
+        if (await work.Resources.TitleExistsAsync(request.SubjectId, request.Title, ct)) return DuplicateTitle();
         if (request.ParentResourceId is int parentId)
         {
             var parent = await work.Resources.GetWithDetailsAsync(parentId, ct);
@@ -163,9 +165,10 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
             await work.Resources.AddAsync(resource, ct);
             await work.SaveChangesAsync(ct);
         }
-        catch (UniqueConstraintViolationException)
+        catch (UniqueConstraintViolationException ex)
         {
             await storage.DeleteAsync(relative, ct);
+            if (ex.IndexName == "IX_Resources_SubjectId_NormalizedTitle") return DuplicateTitle();
             return Error.Conflict(ErrorCodes.DuplicateResource, "A resource with the same content already exists in this subject.");
         }
         catch
@@ -199,6 +202,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
         if (currentUser.IsCohortAdmin && resource.UploadedById != currentUser.UserId && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(request.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
+        if (await work.Resources.TitleExistsAsync(request.SubjectId, request.Title, ct, id)) return DuplicateTitle();
         var contentHash = resource.ContentHash;
         if (request.ExternalUrl is not null)
         {
@@ -218,7 +222,8 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         resource.Category = request.Category;
         resource.AcademicYear = request.AcademicYear;
         resource.SubjectId = request.SubjectId;
-        await work.SaveChangesAsync(ct);
+        try { await work.SaveChangesAsync(ct); }
+        catch (UniqueConstraintViolationException ex) when (ex.IndexName == "IX_Resources_SubjectId_NormalizedTitle") { return DuplicateTitle(); }
         var details = await work.Resources.GetWithDetailsAsync(id, ct);
         return Map(details ?? resource);
     }
@@ -260,6 +265,8 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         return currentUser.IsCohortAdmin && currentUser.SuggestedLevel.HasValue
             && await work.Subjects.HasLevelAsync(resource.SubjectId, currentUser.SuggestedLevel.Value, ct);
     }
+
+    private static Error DuplicateTitle() => Error.Conflict(ErrorCodes.DuplicateResourceTitle, "A resource with this title already exists in this subject.");
 
     private static string SanitizeFileName(string fileName)
     {

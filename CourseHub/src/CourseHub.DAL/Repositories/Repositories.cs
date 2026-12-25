@@ -54,6 +54,9 @@ public sealed class SubjectRepository(AppDbContext db) : Repository<Subject>(db)
 
 public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(db), IResourceRepository
 {
+    public Task<bool> TitleExistsAsync(int subjectId, string title, CancellationToken ct, int? excludeId = null) =>
+        Db.Resources.AnyAsync(x => x.SubjectId == subjectId && EF.Property<string>(x, "NormalizedTitle") == title.Trim().ToUpper()
+            && (!excludeId.HasValue || x.Id != excludeId.Value), ct);
     public async Task DetachChildrenAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct)
     {
         if (parentIds.Count == 0) return;

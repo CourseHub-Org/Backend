@@ -229,6 +229,12 @@ namespace CourseHub.DAL.Migrations
                     b.Property<long>("FileSize")
                         .HasColumnType("bigint");
 
+                    b.Property<string>("NormalizedTitle")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)")
+                        .HasComputedColumnSql("UPPER(LTRIM(RTRIM([Title])))", true);
+
                     b.Property<string>("OriginalFileName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -268,6 +274,10 @@ namespace CourseHub.DAL.Migrations
 
                     b.HasIndex("SubjectId", "ContentHash")
                         .IsUnique();
+
+                    b.HasIndex("SubjectId", "NormalizedTitle")
+                        .IsUnique()
+                        .HasFilter(null);
 
                     b.HasIndex("UploadedAt", "Id")
                         .IsDescending();

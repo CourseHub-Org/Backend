@@ -32,6 +32,7 @@ public interface ISubjectRepository : IRepository<Subject>
 }
 public interface IResourceRepository : IRepository<Resource>
 {
+    Task<bool> TitleExistsAsync(int subjectId, string title, CancellationToken ct, int? excludeId = null);
     Task DetachChildrenAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct);
     Task<IReadOnlyList<Resource>> ListRelatedAsync(int parentId, CancellationToken ct);
     Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct);
