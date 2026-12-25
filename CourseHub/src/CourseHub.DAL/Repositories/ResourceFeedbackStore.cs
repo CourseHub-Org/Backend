@@ -9,6 +9,9 @@ public sealed class ResourceFeedbackStore(AppDbContext db) : IResourceFeedbackSt
     public Task<bool> ResourceExistsAsync(int resourceId, bool includeInactive, CancellationToken ct) =>
         db.Resources.AnyAsync(r => r.Id == resourceId && (includeInactive || r.Subject.IsActive), ct);
 
+    public Task<bool> IsOwnerAsync(int resourceId, string userId, CancellationToken ct) =>
+        db.Resources.AnyAsync(r => r.Id == resourceId && r.UploadedById == userId, ct);
+
     public async Task<FeedbackOverview> GetAsync(int resourceId, string? userId, CancellationToken ct)
     {
         var query = db.ResourceFeedback.AsNoTracking().Where(x => x.ResourceId == resourceId);
@@ -20,7 +23,8 @@ public sealed class ResourceFeedbackStore(AppDbContext db) : IResourceFeedbackSt
             .ToListAsync(ct);
         var mine = userId == null ? null : await query.Where(x => x.UserId == userId)
             .Select(x => new FeedbackInput(x.Stars, x.Liked, x.Review)).SingleOrDefaultAsync(ct);
-        return new FeedbackOverview(average, count, likes, entries, mine);
+        var isOwner = userId != null && await IsOwnerAsync(resourceId, userId, ct);
+        return new FeedbackOverview(average, count, likes, entries, mine, isOwner);
     }
 
     public async Task SaveAsync(int resourceId, string userId, FeedbackInput input, CancellationToken ct)

@@ -24,6 +24,8 @@ public sealed class ResourceFeedbackController(IResourceFeedbackStore store, ICu
             (input.Stars == null && !input.Liked))
             return BadRequest();
         if (!await store.ResourceExistsAsync(id, user.IsAdmin, ct)) return NotFound();
+        if (input.Liked && await store.IsOwnerAsync(id, user.UserId, ct))
+            return BadRequest(new { success = false, error = new { code = "self_like", message = "مينفعش تعمل لايك لملفك." } });
         await store.SaveAsync(id, user.UserId, input, ct);
         return Envelope(await store.GetAsync(id, user.UserId, ct));
     }
