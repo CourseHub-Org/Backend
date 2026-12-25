@@ -32,7 +32,7 @@ public sealed class AiAssistantController(GeminiAiService service) : ApiControll
         await using var input = form.File.OpenReadStream();
         await using var buffer = new MemoryStream((int)form.File.Length);
         await input.CopyToAsync(buffer, ct);
-        var result = await service.AnalyzeAsync(buffer.ToArray(), form.File.FileName, form.Prompt, ct);
+        var result = await service.AnalyzeAsync(buffer.ToArray(), form.File.FileName, form.Prompt, form.Model, ct);
         return Handle(result, answer => Envelope(answer));
     }
 
@@ -43,5 +43,8 @@ public sealed class AiAssistantController(GeminiAiService service) : ApiControll
 
         [Required, StringLength(2000, MinimumLength = 3)]
         public string Prompt { get; set; } = string.Empty;
+
+        [StringLength(100)]
+        public string? Model { get; set; }
     }
 }
