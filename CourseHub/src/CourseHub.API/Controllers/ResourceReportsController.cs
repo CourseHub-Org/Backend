@@ -50,11 +50,20 @@ public sealed class ResourceReportsController(AppDbContext db, ICurrentUser user
     public async Task<IActionResult> Update(int id, StatusInput input, CancellationToken ct)
     {
         if (!Enum.IsDefined(input.Status)) return BadRequest();
-        var report = await db.ResourceReports.FindAsync([id], ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var report = await db.ResourceReports.AsNoTracking().Where(r => r.Id == id)
+            .Select(r => new { r.Status, AuthorId = r.Resource.UploadedById }).SingleOrDefaultAsync(ct);
         if (report == null) return NotFound();
-        report.Status = input.Status;
-        report.ReviewedAt = input.Status == ReportStatus.Pending ? null : DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        if (report.Status == input.Status) return Envelope(new { updated = true });
+        DateTime? reviewedAt = input.Status == ReportStatus.Pending ? null : DateTime.UtcNow;
+        var updated = await db.ResourceReports.Where(r => r.Id == id && r.Status == report.Status)
+            .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, input.Status).SetProperty(r => r.ReviewedAt, reviewedAt), ct);
+        if (updated == 0) return Conflict();
+        var delta = (input.Status == ReportStatus.Accepted ? 1 : 0) - (report.Status == ReportStatus.Accepted ? 1 : 0);
+        if (delta != 0)
+            await db.Users.Where(u => u.Id == report.AuthorId)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.AcceptedReportCount, u => u.AcceptedReportCount + delta), ct);
+        await transaction.CommitAsync(ct);
         return Envelope(new { updated = true });
     }
 }

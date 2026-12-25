@@ -1,7 +1,7 @@
 namespace CourseHub.Domain.Entities;
 
 public enum ReportReason { IncorrectContent, Duplicate, Copyright, Inappropriate, BrokenFile, Other }
-public enum ReportStatus { Pending, Reviewed, Dismissed }
+public enum ReportStatus { Pending, Reviewed, Dismissed, Accepted }
 
 public sealed class ResourceReport
 {

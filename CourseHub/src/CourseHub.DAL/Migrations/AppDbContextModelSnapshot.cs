@@ -27,6 +27,9 @@ namespace CourseHub.DAL.Migrations
                     b.Property<string>("Id")
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<int>("AcceptedReportCount")
+                        .HasColumnType("int");
+
                     b.Property<int>("AccessFailedCount")
                         .HasColumnType("int");
 
@@ -290,6 +293,38 @@ namespace CourseHub.DAL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CourseHub.Domain.Entities.ResourceAnswer", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AuthorId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("QuestionId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("QuestionId", "CreatedAt", "Id");
+
+                    b.ToTable("ResourceAnswers", (string)null);
+                });
+
             modelBuilder.Entity("CourseHub.Domain.Entities.ResourceChangeRequest", b =>
                 {
                     b.Property<int>("Id")
@@ -416,6 +451,38 @@ namespace CourseHub.DAL.Migrations
                         {
                             t.HasCheckConstraint("CK_ResourceFeedback_Stars", "[Stars] IS NULL OR [Stars] BETWEEN 1 AND 5");
                         });
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.ResourceQuestion", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("AuthorId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("ResourceId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AuthorId");
+
+                    b.HasIndex("ResourceId", "CreatedAt", "Id");
+
+                    b.ToTable("ResourceQuestions", (string)null);
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.ResourceReport", b =>
@@ -733,6 +800,25 @@ namespace CourseHub.DAL.Migrations
                     b.Navigation("UploadedBy");
                 });
 
+            modelBuilder.Entity("CourseHub.Domain.Entities.ResourceAnswer", b =>
+                {
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "Author")
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CourseHub.Domain.Entities.ResourceQuestion", "Question")
+                        .WithMany("Answers")
+                        .HasForeignKey("QuestionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Author");
+
+                    b.Navigation("Question");
+                });
+
             modelBuilder.Entity("CourseHub.Domain.Entities.ResourceChangeRequest", b =>
                 {
                     b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "Requester")
@@ -769,6 +855,25 @@ namespace CourseHub.DAL.Migrations
                     b.Navigation("Resource");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.ResourceQuestion", b =>
+                {
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "Author")
+                        .WithMany()
+                        .HasForeignKey("AuthorId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("CourseHub.Domain.Entities.Resource", "Resource")
+                        .WithMany()
+                        .HasForeignKey("ResourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Author");
+
+                    b.Navigation("Resource");
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.ResourceReport", b =>
@@ -868,6 +973,11 @@ namespace CourseHub.DAL.Migrations
             modelBuilder.Entity("CourseHub.Domain.Entities.Resource", b =>
                 {
                     b.Navigation("RelatedFiles");
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.ResourceQuestion", b =>
+                {
+                    b.Navigation("Answers");
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.Specialization", b =>

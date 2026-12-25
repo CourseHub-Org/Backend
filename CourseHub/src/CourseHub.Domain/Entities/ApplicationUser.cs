@@ -9,6 +9,7 @@ public sealed class ApplicationUser : IdentityUser
     public short? EnrollmentYear { get; set; }
     public int? SpecializationId { get; set; }
     public bool IsActive { get; set; } = true;
+    public int AcceptedReportCount { get; set; }
     public bool IsBanned { get; set; }
     public bool IsIpBanned { get; set; }
     public string? LastKnownIpAddress { get; set; }

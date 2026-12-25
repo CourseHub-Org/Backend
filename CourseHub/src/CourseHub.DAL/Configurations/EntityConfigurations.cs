@@ -4,6 +4,32 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CourseHub.DAL.Configurations;
 
+public sealed class ResourceQuestionConfiguration : IEntityTypeConfiguration<ResourceQuestion>
+{
+    public void Configure(EntityTypeBuilder<ResourceQuestion> b)
+    {
+        b.ToTable("ResourceQuestions");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Text).HasMaxLength(2000).IsRequired();
+        b.HasIndex(x => new { x.ResourceId, x.CreatedAt, x.Id });
+        b.HasOne(x => x.Resource).WithMany().HasForeignKey(x => x.ResourceId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
+public sealed class ResourceAnswerConfiguration : IEntityTypeConfiguration<ResourceAnswer>
+{
+    public void Configure(EntityTypeBuilder<ResourceAnswer> b)
+    {
+        b.ToTable("ResourceAnswers");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Text).HasMaxLength(2000).IsRequired();
+        b.HasIndex(x => new { x.QuestionId, x.CreatedAt, x.Id });
+        b.HasOne(x => x.Question).WithMany(x => x.Answers).HasForeignKey(x => x.QuestionId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Author).WithMany().HasForeignKey(x => x.AuthorId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 public sealed class ResourceChangeRequestConfiguration : IEntityTypeConfiguration<ResourceChangeRequest>
 {
     public void Configure(EntityTypeBuilder<ResourceChangeRequest> b)
