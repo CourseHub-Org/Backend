@@ -18,6 +18,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     {
         var parent = await work.Resources.GetWithDetailsAsync(id, ct);
         if (parent is null || (!parent.Subject.IsActive && !isAdmin)) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
+        if (parent.ParentResourceId.HasValue) return Result<IReadOnlyList<ResourceDto>>.Success([]);
         var files = await work.Resources.ListRelatedAsync(id, ct);
         return Result<IReadOnlyList<ResourceDto>>.Success(files.Select(Map).ToArray());
     }
@@ -50,6 +51,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         {
             var parent = await work.Resources.GetWithDetailsAsync(parentId, ct);
             if (parent is null || !parent.Subject.IsActive) return Error.NotFound(ErrorCodes.ResourceNotFound, "The parent resource was not found.");
+            if (parent.ParentResourceId.HasValue) return Error.Validation(new Dictionary<string, string[]> { ["parentResourceId"] = ["Related files cannot have related files."] });
             if (parent.SubjectId != request.SubjectId) return Error.Validation(new Dictionary<string, string[]> { ["subjectId"] = ["Related files must use the parent resource's subject."] });
         }
         var link = url!.AbsoluteUri;
@@ -127,6 +129,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         {
             var parent = await work.Resources.GetWithDetailsAsync(parentId, ct);
             if (parent is null || !parent.Subject.IsActive) return Error.NotFound(ErrorCodes.ResourceNotFound, "The parent resource was not found.");
+            if (parent.ParentResourceId.HasValue) return Error.Validation(new Dictionary<string, string[]> { ["parentResourceId"] = ["Related files cannot have related files."] });
             if (parent.SubjectId != request.SubjectId) return Error.Validation(new Dictionary<string, string[]> { ["subjectId"] = ["Related files must use the parent resource's subject."] });
         }
         await using var buffer = new MemoryStream((int)Math.Min(request.Length, int.MaxValue));
@@ -177,7 +180,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
 
     public async Task<Result<ResourceDto>> UpdateMetadataAsync(int id, ResourceMetadataUpdate request, CancellationToken ct)
     {
-        if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
+        if (!currentUser.IsAuthenticated) return Error.Unauthorized();
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
         if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
@@ -186,16 +189,30 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (errors.Count > 0) return Error.Validation(errors);
         var resource = await work.Resources.GetTrackedAsync(id, ct);
         if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
+        if (!await CanManageAsync(resource, ct)) return Error.Forbidden();
+        if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin && request.SubjectId != resource.SubjectId) return Error.Forbidden();
         if (resource.ParentResourceId.HasValue && request.SubjectId != resource.SubjectId)
             return Error.Validation(new Dictionary<string, string[]> { ["subjectId"] = ["A related file must stay in its parent resource's subject."] });
         if (request.SubjectId != resource.SubjectId && (await work.Resources.ListRelatedAsync(id, ct)).Count > 0)
             return Error.Validation(new Dictionary<string, string[]> { ["subjectId"] = ["A resource with related files must stay in its current subject."] });
-        if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(resource.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
+        if (currentUser.IsCohortAdmin && resource.UploadedById != currentUser.UserId && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(resource.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
-        if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(request.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
-        if (await work.Resources.HashExistsAsync(request.SubjectId, resource.ContentHash, ct, id))
+        if (currentUser.IsCohortAdmin && resource.UploadedById != currentUser.UserId && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(request.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
+        var contentHash = resource.ContentHash;
+        if (request.ExternalUrl is not null)
+        {
+            if (resource.ExternalUrl is null) return Error.Validation(new Dictionary<string, string[]> { ["externalUrl"] = ["Only Google Drive resources have a link."] });
+            if (!Uri.TryCreate(request.ExternalUrl.Trim(), UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps
+                || !string.Equals(url.Host, "drive.google.com", StringComparison.OrdinalIgnoreCase) || !url.IsDefaultPort
+                || !string.IsNullOrEmpty(url.UserInfo) || url.AbsolutePath == "/" || url.AbsoluteUri.Length > 2048)
+                return Error.Validation(new Dictionary<string, string[]> { ["externalUrl"] = ["Enter a Google Drive link from drive.google.com."] });
+            resource.ExternalUrl = url.AbsoluteUri;
+            contentHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("drive:" + url.AbsoluteUri))).ToLowerInvariant();
+        }
+        if (await work.Resources.HashExistsAsync(request.SubjectId, contentHash, ct, id))
             return Error.Conflict(ErrorCodes.DuplicateResource, "A resource with the same content already exists in this subject.");
+        resource.ContentHash = contentHash;
         resource.Title = request.Title.Trim();
         resource.Description = request.Description?.Trim();
         resource.Category = request.Category;
@@ -223,7 +240,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     {
         var resource = await work.Resources.GetByIdAsync(id, ct);
         if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
-        if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(resource.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
+        if (!await CanManageAsync(resource, ct)) return Error.Forbidden();
         var stored = resource.StoredFileName;
         await using var transaction = await work.BeginTransactionAsync(ct);
         await work.Resources.DetachChildrenAsync([id], ct);
@@ -234,6 +251,14 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         try { if (resource.ExternalUrl is null) await storage.DeleteAsync(stored, ct); }
         catch (Exception ex) { logger.LogWarning(ex, "Could not remove stored file for deleted resource {ResourceId}", id); }
         return Result.Success();
+    }
+
+    private async Task<bool> CanManageAsync(Resource resource, CancellationToken ct)
+    {
+        if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return false;
+        if (resource.UploadedById == currentUser.UserId || currentUser.IsAdmin) return true;
+        return currentUser.IsCohortAdmin && currentUser.SuggestedLevel.HasValue
+            && await work.Subjects.HasLevelAsync(resource.SubjectId, currentUser.SuggestedLevel.Value, ct);
     }
 
     private static string SanitizeFileName(string fileName)

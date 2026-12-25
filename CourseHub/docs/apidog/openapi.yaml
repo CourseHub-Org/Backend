@@ -392,7 +392,7 @@ paths:
                 category: { type: string, enum: [LectureNotes, Summary, PreviousExam] }
                 academicYear: { type: integer, nullable: true }
                 subjectId: { type: integer }
-                parentResourceId: { type: integer, nullable: true, description: Parent resource ID for a related file in the same subject }
+                parentResourceId: { type: integer, nullable: true, description: Original resource ID in the same subject. Related resources cannot be parents. }
                 file: { type: string, format: binary }
       responses:
         '201': { description: Resource created, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResource' } } } }
@@ -412,9 +412,33 @@ paths:
       responses:
         '200': { description: Resource metadata, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResource' } } } }
         '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Resources]
+      summary: Update resource metadata
+      description: The uploader or an administrator can update metadata. Cohort administrators are limited to their scope for other users' resources.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, category, subjectId]
+              properties:
+                title: { type: string, maxLength: 200 }
+                description: { type: string, nullable: true }
+                category: { type: string, enum: [LectureNotes, Summary, PreviousExam] }
+                academicYear: { type: integer, nullable: true }
+                subjectId: { type: integer }
+                externalUrl: { type: string, nullable: true, description: Optional replacement Google Drive link }
+      responses:
+        '200': { description: Updated resource, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResource' } } } }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
     delete:
       tags: [Resources]
-      summary: Delete resource (Admin)
+      summary: Delete resource (uploader or administrator within scope)
       security: [{ bearerAuth: [] }]
       parameters: [{ $ref: '#/components/parameters/Id' }]
       responses:

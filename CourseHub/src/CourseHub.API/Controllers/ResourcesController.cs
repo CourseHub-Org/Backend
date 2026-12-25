@@ -50,10 +50,10 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
             return File(download.Content, download.ContentType, canDisplayInline ? null : download.FileName, enableRangeProcessing: true);
         });
 
-    [Authorize(Policy = "CohortManagement"), HttpDelete("{id:int}")]
+    [Authorize, HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken ct) => Handle(await service.DeleteAsync(id, ct));
 
-    [Authorize(Policy = "CohortManagement"), HttpPut("{id:int}")]
+    [Authorize, HttpPut("{id:int}")]
     public async Task<IActionResult> UpdateMetadata(int id, [FromBody] ResourceMetadataUpdate request, CancellationToken ct) =>
         Handle(await service.UpdateMetadataAsync(id, request, ct), dto => Envelope(dto));
 
