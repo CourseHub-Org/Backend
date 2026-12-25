@@ -32,6 +32,7 @@ public interface ISubjectRepository : IRepository<Subject>
 }
 public interface IResourceRepository : IRepository<Resource>
 {
+    Task<IReadOnlyList<Resource>> ListRelatedAsync(int parentId, CancellationToken ct);
     Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct);
     Task<Resource?> GetTrackedAsync(int id, CancellationToken ct);
     Task<IReadOnlyList<Resource>> ListByUploaderAsync(string userId, CancellationToken ct);
@@ -50,6 +51,8 @@ public interface IUserRepository
     Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct);
     Task<ApplicationUser?> FindByRefreshTokenHashAsync(string hash, CancellationToken ct);
     Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct);
+    Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct);
+    Task AddBlacklistedEmailAsync(string normalizedEmail, DateTime blacklistedAtUtc, CancellationToken ct);
 }
 public interface IUnitOfWork
 {

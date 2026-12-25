@@ -327,6 +327,52 @@ paths:
         - { name: pageSize, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
       responses:
         '200': { description: Paged matching resources, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResourcesPage' } } } }
+  /api/resources/drive-link:
+    post:
+      tags: [Resources]
+      summary: Add a Google Drive link
+      description: Adds a link without uploading the content. The uploader should make it available to anyone with the link in Google Drive.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title, category, subjectId, url]
+              properties:
+                title: { type: string, maxLength: 200 }
+                description: { type: string, nullable: true, maxLength: 1000 }
+                category: { type: string, enum: [LectureNotes, Summary, PreviousExam] }
+                academicYear: { type: integer, nullable: true }
+                subjectId: { type: integer }
+                parentResourceId: { type: integer, nullable: true }
+                url: { type: string, format: uri, maxLength: 2048 }
+      responses:
+        '201': { description: Link added, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResource' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/resources/{id}/related:
+    get:
+      tags: [Resources]
+      summary: List files related to a resource
+      security: []
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '200':
+          description: Related files
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { type: array, items: { $ref: '#/components/schemas/Resource' } }
+                  error: { nullable: true }
+                  traceId: { type: string }
+        '404': { $ref: '#/components/responses/NotFound' }
   /api/resources:
     post:
       tags: [Resources]
@@ -346,6 +392,7 @@ paths:
                 category: { type: string, enum: [LectureNotes, Summary, PreviousExam] }
                 academicYear: { type: integer, nullable: true }
                 subjectId: { type: integer }
+                parentResourceId: { type: integer, nullable: true, description: Parent resource ID for a related file in the same subject }
                 file: { type: string, format: binary }
       responses:
         '201': { description: Resource created, content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseResource' } } } }
@@ -549,6 +596,9 @@ components:
       type: object
       properties:
         id: { type: integer }
+        parentResourceId: { type: integer, nullable: true }
+        contentType: { type: string }
+        externalUrl: { type: string, nullable: true, format: uri }
         title: { type: string }
         description: { type: string, nullable: true }
         category: { type: string, enum: [LectureNotes, Summary, PreviousExam] }

@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using CourseHub.BLL.Abstractions;
 using CourseHub.BLL.Abstractions.Repositories;
 using CourseHub.BLL.DTOs.Common;
@@ -13,6 +14,14 @@ namespace CourseHub.BLL.Services;
 
 public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICurrentUser currentUser, TimeProvider timeProvider, ILogger<ResourceService> logger) : IResourceService
 {
+    public async Task<Result<IReadOnlyList<ResourceDto>>> ListRelatedAsync(int id, bool isAdmin, CancellationToken ct)
+    {
+        var parent = await work.Resources.GetWithDetailsAsync(id, ct);
+        if (parent is null || (!parent.Subject.IsActive && !isAdmin)) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
+        var files = await work.Resources.ListRelatedAsync(id, ct);
+        return Result<IReadOnlyList<ResourceDto>>.Success(files.Select(Map).ToArray());
+    }
+
     private const string PdfContentType = "application/pdf";
     private const string DownloadContentType = "application/octet-stream";
     private static readonly IReadOnlyDictionary<string, (string ContentType, string Extension)> ImageTypes = new Dictionary<string, (string, string)>(StringComparer.OrdinalIgnoreCase)
@@ -20,6 +29,48 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         [".jpg"] = ("image/jpeg", ".jpg"), [".jpeg"] = ("image/jpeg", ".jpg"),
         [".png"] = ("image/png", ".png"), [".webp"] = ("image/webp", ".webp")
     };
+
+    public async Task<Result<ResourceDto>> AddDriveLinkAsync(DriveLinkUpload request, CancellationToken ct)
+    {
+        if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
+        if (currentUser.Role != Roles.Student && currentUser.Role != Roles.Admin && !currentUser.IsCohortAdmin) return Error.Forbidden();
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 200) errors["title"] = ["Title is required and must not exceed 200 characters."];
+        if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
+        if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
+        if (request.AcademicYear is short year && !IsValidAcademicYear(year)) errors["academicYear"] = ["Academic year is invalid."];
+        if (!Uri.TryCreate(request.Url?.Trim(), UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps
+            || !string.Equals(url.Host, "drive.google.com", StringComparison.OrdinalIgnoreCase) || !url.IsDefaultPort
+            || !string.IsNullOrEmpty(url.UserInfo) || url.AbsolutePath == "/" || url.AbsoluteUri.Length > 2048)
+            errors["url"] = ["Enter a Google Drive link from drive.google.com."];
+        if (errors.Count > 0) return Error.Validation(errors);
+        var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
+        if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
+        if (request.ParentResourceId is int parentId)
+        {
+            var parent = await work.Resources.GetWithDetailsAsync(parentId, ct);
+            if (parent is null || !parent.Subject.IsActive) return Error.NotFound(ErrorCodes.ResourceNotFound, "The parent resource was not found.");
+            if (parent.SubjectId != request.SubjectId) return Error.Validation(new Dictionary<string, string[]> { ["subjectId"] = ["Related files must use the parent resource's subject."] });
+        }
+        var link = url!.AbsoluteUri;
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("drive:" + link))).ToLowerInvariant();
+        if (await work.Resources.HashExistsAsync(request.SubjectId, hash, ct)) return Error.Conflict(ErrorCodes.DuplicateResource, "This link already exists in this subject.");
+        var resource = new Resource
+        {
+            Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
+            AcademicYear = request.AcademicYear, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId,
+            UploadedById = currentUser.UserId, UploadedAt = timeProvider.GetUtcNow().UtcDateTime,
+            ExternalUrl = link, OriginalFileName = "Google Drive", StoredFileName = $"links/{Guid.NewGuid():N}",
+            ContentType = "application/x-google-drive-link", FileSize = 0, ContentHash = hash
+        };
+        try
+        {
+            await work.Resources.AddAsync(resource, ct);
+            await work.SaveChangesAsync(ct);
+        }
+        catch (UniqueConstraintViolationException) { return Error.Conflict(ErrorCodes.DuplicateResource, "This link already exists in this subject."); }
+        return Map(await work.Resources.GetWithDetailsAsync(resource.Id, ct) ?? resource);
+    }
 
     public async Task<Result<PagedResult<ResourceDto>>> ListBySubjectAsync(int subjectId, string? order, int page, int pageSize, bool isAdmin, CancellationToken ct)
     {
@@ -72,6 +123,12 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (errors.Count > 0) return Error.Validation(errors);
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
+        if (request.ParentResourceId is int parentId)
+        {
+            var parent = await work.Resources.GetWithDetailsAsync(parentId, ct);
+            if (parent is null || !parent.Subject.IsActive) return Error.NotFound(ErrorCodes.ResourceNotFound, "The parent resource was not found.");
+            if (parent.SubjectId != request.SubjectId) return Error.Validation(new Dictionary<string, string[]> { ["subjectId"] = ["Related files must use the parent resource's subject."] });
+        }
         await using var buffer = new MemoryStream((int)Math.Min(request.Length, int.MaxValue));
         await request.Content.CopyToAsync(buffer, ct);
         var bytes = buffer.ToArray();
@@ -96,7 +153,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
             Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
             AcademicYear = request.AcademicYear, OriginalFileName = safeName, StoredFileName = relative,
             ContentType = isPdf ? PdfContentType : isImage ? imageType.ContentType : DownloadContentType, FileSize = bytes.LongLength, ContentHash = hash, UploadedAt = now,
-            UploadedById = currentUser.UserId, SubjectId = request.SubjectId
+            UploadedById = currentUser.UserId, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId
         };
         try
         {
@@ -129,6 +186,10 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (errors.Count > 0) return Error.Validation(errors);
         var resource = await work.Resources.GetTrackedAsync(id, ct);
         if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
+        if (resource.ParentResourceId.HasValue && request.SubjectId != resource.SubjectId)
+            return Error.Validation(new Dictionary<string, string[]> { ["subjectId"] = ["A related file must stay in its parent resource's subject."] });
+        if (request.SubjectId != resource.SubjectId && (await work.Resources.ListRelatedAsync(id, ct)).Count > 0)
+            return Error.Validation(new Dictionary<string, string[]> { ["subjectId"] = ["A resource with related files must stay in its current subject."] });
         if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(resource.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
         if (subject is null || !subject.IsActive) return Error.NotFound(ErrorCodes.SubjectNotFound, "The subject was not found.");
@@ -149,6 +210,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     {
         var resource = await work.Resources.GetWithDetailsAsync(id, ct);
         if (resource is null || (!resource.Subject.IsActive && !isAdmin)) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
+        if (resource.ExternalUrl is not null) return Error.Validation(new Dictionary<string, string[]> { ["url"] = ["Open this resource using its Google Drive link."] });
         if (!await storage.ExistsAsync(resource.StoredFileName, ct))
         {
             logger.LogError("Stored file for resource {ResourceId} is missing", id);
@@ -165,7 +227,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         var stored = resource.StoredFileName;
         work.Resources.Remove(resource);
         await work.SaveChangesAsync(ct);
-        try { await storage.DeleteAsync(stored, ct); }
+        try { if (resource.ExternalUrl is null) await storage.DeleteAsync(stored, ct); }
         catch (Exception ex) { logger.LogWarning(ex, "Could not remove stored file for deleted resource {ResourceId}", id); }
         return Result.Success();
     }
@@ -189,6 +251,6 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
 
     private static ResourceDto Map(Resource r) => new(r.Id, r.Title, r.Description, r.Category, r.AcademicYear, r.OriginalFileName, r.FileSize, r.UploadedAt,
         new ResourceUploaderDto(r.UploadedBy?.Id ?? r.UploadedById, r.UploadedBy?.FullName ?? string.Empty),
-        new ResourceSubjectDto(r.Subject?.Id ?? r.SubjectId, r.Subject?.Code ?? string.Empty, r.Subject?.Name ?? string.Empty), r.ContentType);
+        new ResourceSubjectDto(r.Subject?.Id ?? r.SubjectId, r.Subject?.Code ?? string.Empty, r.Subject?.Name ?? string.Empty), r.ContentType, r.ParentResourceId, r.ExternalUrl);
 }
 

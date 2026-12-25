@@ -54,6 +54,9 @@ public sealed class SubjectRepository(AppDbContext db) : Repository<Subject>(db)
 
 public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(db), IResourceRepository
 {
+    public async Task<IReadOnlyList<Resource>> ListRelatedAsync(int parentId, CancellationToken ct) =>
+        await Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy)
+            .Where(x => x.ParentResourceId == parentId).OrderByDescending(x => x.UploadedAt).ThenByDescending(x => x.Id).ToListAsync(ct);
     public Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct) =>
         Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).FirstOrDefaultAsync(x => x.Id == id, ct);
     public Task<Resource?> GetTrackedAsync(int id, CancellationToken ct) => Db.Resources.Include(x => x.Subject).FirstOrDefaultAsync(x => x.Id == id, ct);
@@ -64,7 +67,7 @@ public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(d
             .Where(x => x.UploadedById == userId && x.Subject.IsActive).OrderByDescending(x => x.UploadedAt).ToListAsync(ct);
     public async Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria c, CancellationToken ct)
     {
-        var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).AsQueryable();
+        var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).Where(x => x.ParentResourceId == null).AsQueryable();
         if (!c.IncludeInactiveSubjects) query = query.Where(x => x.Subject.IsActive);
         if (c.SubjectId.HasValue) query = query.Where(x => x.SubjectId == c.SubjectId.Value);
         if (c.Category.HasValue) query = query.Where(x => x.Category == c.Category.Value);
@@ -119,6 +122,17 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
          select user).FirstOrDefaultAsync(ct);
     public Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct) =>
         Db.Users.AsNoTracking().AnyAsync(x => x.IsIpBanned && x.LastKnownIpAddress == ipAddress, ct);
+    public Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct) =>
+        Db.BlacklistedEmails.AsNoTracking().AnyAsync(x => x.NormalizedEmail == normalizedEmail, ct);
+    public async Task AddBlacklistedEmailAsync(string normalizedEmail, DateTime blacklistedAtUtc, CancellationToken ct)
+    {
+        if (await IsEmailBlacklistedAsync(normalizedEmail, ct)) return;
+        await Db.BlacklistedEmails.AddAsync(new BlacklistedEmail
+        {
+            NormalizedEmail = normalizedEmail,
+            BlacklistedAtUtc = blacklistedAtUtc
+        }, ct);
+    }
 }
 
 

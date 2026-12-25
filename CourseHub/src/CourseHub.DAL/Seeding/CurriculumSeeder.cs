@@ -104,6 +104,7 @@ public sealed class CurriculumSeeder(AppDbContext db, IFileStorage storage, ILog
         var excludedSubjects = subjects.Values.Where(x => excludedCodes.Contains(Normalize(x.Code))).ToList();
         var removedResources = excludedSubjects.Sum(x => x.Resources.Count);
         var filesToDelete = excludedSubjects.SelectMany(x => x.Resources)
+            .Where(x => x.ExternalUrl is null)
             .Select(x => x.StoredFileName)
             .Where(x => !string.IsNullOrWhiteSpace(x))
             .Distinct(StringComparer.Ordinal)

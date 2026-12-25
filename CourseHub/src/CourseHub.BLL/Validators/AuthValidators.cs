@@ -20,7 +20,7 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
                 || code.StartsWith((request.EnrollmentYear % 100).ToString("D2", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
             .WithMessage("The first two student code digits must match the last two digits of the enrollment year.");
         RuleFor(x => x.EnrollmentYear).InclusiveBetween((short)2015, (short)timeProvider.GetUtcNow().Year);
-ا        RuleFor(x => x.SpecializationId)
+        RuleFor(x => x.SpecializationId)
             .Must((request, specializationId) => GetCurrentLevel(request.EnrollmentYear, timeProvider.GetUtcNow().UtcDateTime) <= 2
                 ? specializationId is null
                 : specializationId is > 0)
