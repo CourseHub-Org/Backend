@@ -286,7 +286,38 @@ namespace CourseHub.DAL.Migrations
 
                     b.ToTable("Resources", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam')");
+                            t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam','QuestionBank','SolvedQuestions','Quiz','Assignment','AssignmentSolution','LabSheet')");
+                        });
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.ResourceFeedback", b =>
+                {
+                    b.Property<int>("ResourceId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("UserId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<bool>("Liked")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Review")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int?>("Stars")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2");
+
+                    b.HasKey("ResourceId", "UserId");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("ResourceFeedback", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ResourceFeedback_Stars", "[Stars] IS NULL OR [Stars] BETWEEN 1 AND 5");
                         });
                 });
 
@@ -554,6 +585,25 @@ namespace CourseHub.DAL.Migrations
                     b.Navigation("Subject");
 
                     b.Navigation("UploadedBy");
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.ResourceFeedback", b =>
+                {
+                    b.HasOne("CourseHub.Domain.Entities.Resource", "Resource")
+                        .WithMany()
+                        .HasForeignKey("ResourceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Resource");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.SubjectSpecialization", b =>

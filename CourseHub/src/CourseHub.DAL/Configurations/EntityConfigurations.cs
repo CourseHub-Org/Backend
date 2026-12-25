@@ -4,6 +4,21 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CourseHub.DAL.Configurations;
 
+public sealed class ResourceFeedbackConfiguration : IEntityTypeConfiguration<ResourceFeedback>
+{
+    public void Configure(EntityTypeBuilder<ResourceFeedback> b)
+    {
+        b.ToTable("ResourceFeedback", t =>
+        {
+            t.HasCheckConstraint("CK_ResourceFeedback_Stars", "[Stars] IS NULL OR [Stars] BETWEEN 1 AND 5");
+        });
+        b.HasKey(x => new { x.ResourceId, x.UserId });
+        b.Property(x => x.Review).HasMaxLength(1000);
+        b.HasOne(x => x.Resource).WithMany().HasForeignKey(x => x.ResourceId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class BlacklistedEmailConfiguration : IEntityTypeConfiguration<BlacklistedEmail>
 {
     public void Configure(EntityTypeBuilder<BlacklistedEmail> b)
@@ -98,7 +113,7 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
 {
     public void Configure(EntityTypeBuilder<Resource> b)
     {
-        b.ToTable("Resources", t => t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam')"));
+        b.ToTable("Resources", t => t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam','QuestionBank','SolvedQuestions','Quiz','Assignment','AssignmentSolution','LabSheet')"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Title).HasMaxLength(200).IsRequired();
         b.Property<string>("NormalizedTitle").HasMaxLength(200).HasComputedColumnSql("UPPER(LTRIM(RTRIM([Title])))", stored: true);
