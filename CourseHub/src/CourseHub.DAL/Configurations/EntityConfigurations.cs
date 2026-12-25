@@ -4,6 +4,30 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CourseHub.DAL.Configurations;
 
+public sealed class ResourceChangeRequestConfiguration : IEntityTypeConfiguration<ResourceChangeRequest>
+{
+    public void Configure(EntityTypeBuilder<ResourceChangeRequest> b)
+    {
+        b.ToTable("ResourceChangeRequests");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Category).HasConversion<string>().HasMaxLength(30);
+        b.Property(x => x.Title).HasMaxLength(200).IsRequired();
+        b.Property(x => x.Description).HasMaxLength(1000);
+        b.Property(x => x.FileName).HasMaxLength(255);
+        b.Property(x => x.ContentType).HasMaxLength(100);
+        b.Property(x => x.StoredPath).HasMaxLength(255);
+        b.Property(x => x.ExternalUrl).HasMaxLength(2048);
+        b.Property(x => x.RejectionReason).HasMaxLength(1000);
+        b.Property(x => x.Version).IsRowVersion();
+        b.HasIndex(x => new { x.Status, x.CreatedAt });
+        b.HasIndex(x => new { x.RequesterId, x.CreatedAt });
+        b.HasOne(x => x.Requester).WithMany().HasForeignKey(x => x.RequesterId).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.Subject).WithMany().HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
+    }
+}
+
 public sealed class ResourceReportConfiguration : IEntityTypeConfiguration<ResourceReport>
 {
     public void Configure(EntityTypeBuilder<ResourceReport> b)

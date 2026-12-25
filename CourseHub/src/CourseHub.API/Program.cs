@@ -48,6 +48,7 @@ public sealed class Program
         builder.Services.AddDataAccess(builder.Configuration, builder.Environment);
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<ICurrentUser, CourseHub.Services.CurrentUser>();
+        builder.Services.AddScoped<CourseHub.Services.ResourceChangeQueue>();
         builder.Services.AddScoped<ITokenService, CourseHub.Services.JwtTokenService>();
         builder.Services.AddScoped<IEmailSender, CourseHub.Services.SmtpEmailSender>();
 

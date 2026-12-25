@@ -2,6 +2,7 @@ using CourseHub.BLL.Abstractions;
 using CourseHub.BLL.DTOs.Resources;
 using CourseHub.Common;
 using CourseHub.Domain.Enums;
+using CourseHub.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -9,7 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace CourseHub.Controllers;
 
 [Route("api/resources")]
-public sealed class ResourcesController(IResourceService service) : ApiControllerBase
+public sealed class ResourcesController(IResourceService service, ResourceChangeQueue changes) : ApiControllerBase
 {
     [AllowAnonymous, HttpGet("{id:int}/related")]
     public async Task<IActionResult> Related(int id, CancellationToken ct) =>
@@ -28,7 +29,7 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
 
     [Authorize(Roles = Domain.Constants.Roles.Student + "," + Domain.Constants.Roles.Admin + "," + Domain.Constants.Roles.CohortAdmin), EnableRateLimiting("upload"), HttpPost("drive-link")]
     public async Task<IActionResult> AddDriveLink([FromBody] DriveLinkUpload request, CancellationToken ct) =>
-        Handle(await service.AddDriveLinkAsync(request, ct), dto => Envelope(dto, StatusCodes.Status201Created));
+        Handle(await changes.DriveAsync(request, ct), dto => Envelope(dto, StatusCodes.Status202Accepted));
 
     [Authorize(Roles = Domain.Constants.Roles.Student + "," + Domain.Constants.Roles.Admin + "," + Domain.Constants.Roles.CohortAdmin), EnableRateLimiting("upload"), HttpPost, RequestSizeLimit(Domain.Constants.Limits.MaxUploadRequestSizeBytes), Consumes("multipart/form-data")]
     public async Task<IActionResult> Upload([FromForm] UploadForm form, CancellationToken ct)
@@ -37,7 +38,7 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
         await using var stream = file?.OpenReadStream() ?? Stream.Null;
         var request = new ResourceUpload(form.Title, form.Description, form.Category, form.AcademicYear, form.SubjectId,
             stream, file?.FileName ?? string.Empty, file?.ContentType ?? string.Empty, file?.Length ?? 0, form.ParentResourceId);
-        return Handle(await service.UploadAsync(request, ct), dto => Envelope(dto, StatusCodes.Status201Created));
+        return Handle(await changes.UploadAsync(request, ct), dto => Envelope(dto, StatusCodes.Status202Accepted));
     }
 
     [AllowAnonymous, HttpGet("{id:int}/download")]
@@ -51,7 +52,8 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
         });
 
     [Authorize, HttpDelete("{id:int}")]
-    public async Task<IActionResult> Delete(int id, CancellationToken ct) => Handle(await service.DeleteAsync(id, ct));
+    public async Task<IActionResult> Delete(int id, CancellationToken ct) =>
+        Handle(await changes.DeleteAsync(id, ct), dto => Envelope(dto, StatusCodes.Status202Accepted));
 
     [Authorize, HttpPut("{id:int}")]
     public async Task<IActionResult> UpdateMetadata(int id, [FromBody] ResourceMetadataUpdate request, CancellationToken ct) =>

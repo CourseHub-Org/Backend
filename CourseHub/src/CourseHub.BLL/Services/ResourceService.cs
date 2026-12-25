@@ -31,7 +31,15 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         [".png"] = ("image/png", ".png"), [".webp"] = ("image/webp", ".webp")
     };
 
-    public async Task<Result<ResourceDto>> AddDriveLinkAsync(DriveLinkUpload request, CancellationToken ct)
+    public Task<Result<ResourceDto>> AddDriveLinkAsync(DriveLinkUpload request, CancellationToken ct) =>
+        AddDriveLinkCoreAsync(request, currentUser.UserId, ct);
+
+    public Task<Result<ResourceDto>> PublishDriveLinkAsync(DriveLinkUpload request, string authorId, CancellationToken ct) =>
+        currentUser.IsAdmin || currentUser.IsCohortAdmin
+            ? AddDriveLinkCoreAsync(request, authorId, ct)
+            : Task.FromResult(Result<ResourceDto>.Failure(Error.Forbidden()));
+
+    private async Task<Result<ResourceDto>> AddDriveLinkCoreAsync(DriveLinkUpload request, string? authorId, CancellationToken ct)
     {
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
         if (currentUser.Role != Roles.Student && currentUser.Role != Roles.Admin && !currentUser.IsCohortAdmin) return Error.Forbidden();
@@ -62,7 +70,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         {
             Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
             AcademicYear = request.AcademicYear, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId,
-            UploadedById = currentUser.UserId, UploadedAt = timeProvider.GetUtcNow().UtcDateTime,
+            UploadedById = authorId!, UploadedAt = timeProvider.GetUtcNow().UtcDateTime,
             ExternalUrl = link, OriginalFileName = "Google Drive", StoredFileName = $"links/{Guid.NewGuid():N}",
             ContentType = "application/x-google-drive-link", FileSize = 0, ContentHash = hash
         };
@@ -98,7 +106,15 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         return Map(resource);
     }
 
-    public async Task<Result<ResourceDto>> UploadAsync(ResourceUpload request, CancellationToken ct)
+    public Task<Result<ResourceDto>> UploadAsync(ResourceUpload request, CancellationToken ct) =>
+        UploadCoreAsync(request, currentUser.UserId, ct);
+
+    public Task<Result<ResourceDto>> PublishUploadAsync(ResourceUpload request, string authorId, CancellationToken ct) =>
+        currentUser.IsAdmin || currentUser.IsCohortAdmin
+            ? UploadCoreAsync(request, authorId, ct)
+            : Task.FromResult(Result<ResourceDto>.Failure(Error.Forbidden()));
+
+    private async Task<Result<ResourceDto>> UploadCoreAsync(ResourceUpload request, string? authorId, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
@@ -111,7 +127,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (request.AcademicYear is short uploadYear && !IsValidAcademicYear(uploadYear)) errors["academicYear"] = ["Enter a four-digit academic year between 2000 and next year."];
         if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF, HTML, or image file is required.", ErrorType.Validation);
         if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
-        var currentUploadBytes = await work.Resources.SumFileSizesByUploaderAsync(currentUser.UserId, ct);
+        var currentUploadBytes = await work.Resources.SumFileSizesByUploaderAsync(authorId!, ct);
         if (currentUploadBytes + request.Length > Limits.MaxUserUploadBytes)
             return new Error(ErrorCodes.FileTooLarge, "Your account upload quota is 50 MiB. Delete an uploaded file to free space.", ErrorType.PayloadTooLarge);
         var extension = Path.GetExtension(request.FileName);
@@ -158,7 +174,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
             Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
             AcademicYear = request.AcademicYear, OriginalFileName = safeName, StoredFileName = relative,
             ContentType = isPdf ? PdfContentType : isImage ? imageType.ContentType : DownloadContentType, FileSize = bytes.LongLength, ContentHash = hash, UploadedAt = now,
-            UploadedById = currentUser.UserId, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId
+            UploadedById = authorId!, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId
         };
         try
         {

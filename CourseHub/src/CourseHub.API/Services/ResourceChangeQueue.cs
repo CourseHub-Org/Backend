@@ -1,0 +1,165 @@
+using CourseHub.BLL.Abstractions;
+using CourseHub.BLL.DTOs.Resources;
+using CourseHub.BLL.Results;
+using CourseHub.DAL;
+using CourseHub.Domain.Constants;
+using CourseHub.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace CourseHub.Services;
+
+public sealed record ChangeReceipt(int RequestId, string Status);
+
+public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, ICurrentUser user,
+    IResourceService resources, ILogger<ResourceChangeQueue> logger)
+{
+    private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
+        { ".pdf", ".html", ".htm", ".jpg", ".jpeg", ".png", ".webp" };
+
+    public async Task<IQueryable<ResourceChangeRequest>> ReviewableAsync(CancellationToken ct)
+    {
+        var query = db.ResourceChangeRequests.AsQueryable();
+        if (user.IsAdmin) return query;
+        if (!user.IsCohortAdmin || !user.SuggestedLevel.HasValue || user.UserId == null) return query.Where(r => false);
+        var specialization = await db.Users.Where(u => u.Id == user.UserId).Select(u => u.SpecializationId).SingleOrDefaultAsync(ct);
+        var level = user.SuggestedLevel.Value;
+        if (!specialization.HasValue) return query.Where(r => false);
+        return query.Where(r => r.Subject.SubjectSpecializations.Any(s => s.Level == level && s.SpecializationId == specialization.Value));
+    }
+
+    private async Task<bool> CanReviewSubjectAsync(int subjectId, CancellationToken ct)
+    {
+        if (user.IsAdmin) return true;
+        if (!user.IsCohortAdmin || !user.SuggestedLevel.HasValue || user.UserId == null) return false;
+        var specialization = await db.Users.Where(u => u.Id == user.UserId).Select(u => u.SpecializationId).SingleOrDefaultAsync(ct);
+        return specialization.HasValue && await db.SubjectSpecializations.AnyAsync(s => s.SubjectId == subjectId &&
+            s.Level == user.SuggestedLevel.Value && s.SpecializationId == specialization.Value, ct);
+    }
+
+    private async Task<Error?> ValidateAsync(string title, int subjectId, CancellationToken ct)
+    {
+        if (!user.IsAuthenticated || string.IsNullOrWhiteSpace(user.UserId)) return Error.Unauthorized();
+        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > 200)
+            return Error.Validation(new Dictionary<string, string[]> { ["title"] = ["Title is required and must not exceed 200 characters."] });
+        if (!await db.Subjects.AnyAsync(s => s.Id == subjectId && s.IsActive, ct))
+            return Error.NotFound("subject_not_found", "Subject not found.");
+        var normalized = title.Trim().ToUpperInvariant();
+        if (await db.Resources.AnyAsync(r => r.SubjectId == subjectId && EF.Property<string>(r, "NormalizedTitle") == normalized, ct) ||
+            await db.ResourceChangeRequests.AnyAsync(r => r.SubjectId == subjectId && r.Kind != ChangeKind.Delete &&
+                (r.Status == ChangeStatus.Pending || r.Status == ChangeStatus.Processing) && r.Title.ToUpper() == normalized, ct))
+            return Error.Conflict(ErrorCodes.DuplicateResourceTitle, "A resource with this title already exists in this subject.");
+        return null;
+    }
+
+    public async Task<Result<ChangeReceipt>> UploadAsync(ResourceUpload input, CancellationToken ct)
+    {
+        if (await ValidateAsync(input.Title, input.SubjectId, ct) is { } error) return error;
+        var ext = Path.GetExtension(input.FileName);
+        if (!Extensions.Contains(ext) || Path.GetFileName(input.FileName).Length > 255 || input.ContentType?.Length > 100 ||
+            input.Length <= 0 || input.Length > Limits.MaxFileSizeBytes ||
+            !Enum.IsDefined(input.Category) || input.Description?.Length > 1000)
+            return Error.Validation(new Dictionary<string, string[]> { ["file"] = ["Invalid file or metadata."] });
+        var path = $"moderation/{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
+        await storage.SaveAsync(input.Content, path, ct);
+        var row = new ResourceChangeRequest { Kind = ChangeKind.Upload, RequesterId = user.UserId!,
+            SubjectId = input.SubjectId, ParentResourceId = input.ParentResourceId, Title = input.Title.Trim(),
+            Description = input.Description?.Trim(), Category = input.Category, AcademicYear = input.AcademicYear,
+            FileName = Path.GetFileName(input.FileName), ContentType = input.ContentType, Length = input.Length,
+            StoredPath = path, CreatedAt = DateTime.UtcNow };
+        try { db.ResourceChangeRequests.Add(row); await db.SaveChangesAsync(ct); }
+        catch { await storage.DeleteAsync(path, CancellationToken.None); throw; }
+        return new ChangeReceipt(row.Id, row.Status.ToString());
+    }
+
+    public async Task<Result<ChangeReceipt>> DriveAsync(DriveLinkUpload input, CancellationToken ct)
+    {
+        if (await ValidateAsync(input.Title, input.SubjectId, ct) is { } error) return error;
+        if (!Enum.IsDefined(input.Category) || input.Description?.Length > 1000 ||
+            !Uri.TryCreate(input.Url?.Trim(), UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps ||
+            !string.Equals(url.Host, "drive.google.com", StringComparison.OrdinalIgnoreCase) ||
+            !url.IsDefaultPort || !string.IsNullOrEmpty(url.UserInfo) || url.AbsolutePath == "/" || url.AbsoluteUri.Length > 2048)
+            return Error.Validation(new Dictionary<string, string[]> { ["url"] = ["Invalid link or metadata."] });
+        var row = new ResourceChangeRequest { Kind = ChangeKind.DriveLink, RequesterId = user.UserId!,
+            SubjectId = input.SubjectId, ParentResourceId = input.ParentResourceId, Title = input.Title.Trim(),
+            Description = input.Description?.Trim(), Category = input.Category, AcademicYear = input.AcademicYear,
+            ExternalUrl = input.Url.Trim(), CreatedAt = DateTime.UtcNow };
+        db.ResourceChangeRequests.Add(row);
+        await db.SaveChangesAsync(ct);
+        return new ChangeReceipt(row.Id, row.Status.ToString());
+    }
+
+    public async Task<Result<ChangeReceipt>> DeleteAsync(int id, CancellationToken ct)
+    {
+        if (!user.IsAuthenticated || string.IsNullOrWhiteSpace(user.UserId)) return Error.Unauthorized();
+        var resource = await db.Resources.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (resource == null) return Error.NotFound("resource_not_found", "Resource not found.");
+        if (resource.UploadedById != user.UserId && !await CanReviewSubjectAsync(resource.SubjectId, ct)) return Error.Forbidden();
+        if (await db.ResourceChangeRequests.AnyAsync(r => r.Kind == ChangeKind.Delete && r.ResourceId == id &&
+                (r.Status == ChangeStatus.Pending || r.Status == ChangeStatus.Processing), ct))
+            return Error.Conflict("pending_delete", "A deletion request is already pending.");
+        var row = new ResourceChangeRequest { Kind = ChangeKind.Delete, RequesterId = user.UserId!,
+            ResourceId = id, SubjectId = resource.SubjectId, Title = resource.Title, Category = resource.Category,
+            CreatedAt = DateTime.UtcNow };
+        db.ResourceChangeRequests.Add(row);
+        await db.SaveChangesAsync(ct);
+        return new ChangeReceipt(row.Id, row.Status.ToString());
+    }
+
+    public async Task<Result<ChangeReceipt>> ReviewAsync(int id, bool approve, string? reason, CancellationToken ct)
+    {
+        var row = await db.ResourceChangeRequests.SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (row == null) return Error.NotFound("request_not_found", "Request not found.");
+        if (!await CanReviewSubjectAsync(row.SubjectId, ct)) return Error.Forbidden();
+        if (row.Status != ChangeStatus.Pending) return Error.Conflict("already_reviewed", "This request was already reviewed.");
+        if (!approve && (string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 1000))
+            return Error.Validation(new Dictionary<string, string[]> { ["reason"] = ["A rejection reason is required."] });
+        row.Status = ChangeStatus.Processing;
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateConcurrencyException) { return Error.Conflict("already_reviewed", "This request is being reviewed."); }
+        try
+        {
+            if (approve)
+            {
+                Result result;
+                if (row.Kind == ChangeKind.Delete)
+                    result = await resources.DeleteAsync(row.ResourceId!.Value, ct);
+                else if (row.Kind == ChangeKind.DriveLink)
+                    result = await resources.PublishDriveLinkAsync(new DriveLinkUpload(row.Title, row.Description, row.Category,
+                        row.AcademicYear, row.SubjectId, row.ExternalUrl!, row.ParentResourceId), row.RequesterId, ct);
+                else
+                {
+                    await using var stream = await storage.OpenReadAsync(row.StoredPath!, ct);
+                    result = await resources.PublishUploadAsync(new ResourceUpload(row.Title, row.Description, row.Category,
+                        row.AcademicYear, row.SubjectId, stream, row.FileName!, row.ContentType!, row.Length, row.ParentResourceId), row.RequesterId, ct);
+                }
+                if (!result.IsSuccess)
+                {
+                    // A failed publish can leave an added resource tracked after a database conflict.
+                    db.ChangeTracker.Clear();
+                    row = await db.ResourceChangeRequests.SingleAsync(r => r.Id == id, ct);
+                    row.Status = ChangeStatus.Pending;
+                    await db.SaveChangesAsync(ct);
+                    return result.Error!;
+                }
+                if (result is Result<ResourceDto> published) row.ResourceId = published.Value.Id;
+            }
+            row.Status = approve ? ChangeStatus.Approved : ChangeStatus.Rejected;
+            row.RejectionReason = approve ? null : reason!.Trim();
+            row.ReviewedAt = DateTime.UtcNow;
+            row.ReviewedById = user.UserId;
+            await db.SaveChangesAsync(ct);
+        }
+        catch
+        {
+            row.Status = ChangeStatus.Pending;
+            await db.SaveChangesAsync(CancellationToken.None);
+            throw;
+        }
+        if (row.StoredPath != null)
+        {
+            try { await storage.DeleteAsync(row.StoredPath, CancellationToken.None); }
+            catch (Exception ex) { logger.LogWarning(ex, "Could not remove staged file for request {Id}", id); }
+        }
+        return new ChangeReceipt(row.Id, row.Status.ToString());
+    }
+}
