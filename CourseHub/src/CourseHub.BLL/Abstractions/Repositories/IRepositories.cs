@@ -32,6 +32,7 @@ public interface ISubjectRepository : IRepository<Subject>
 }
 public interface IResourceRepository : IRepository<Resource>
 {
+    Task DetachChildrenAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct);
     Task<IReadOnlyList<Resource>> ListRelatedAsync(int parentId, CancellationToken ct);
     Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct);
     Task<Resource?> GetTrackedAsync(int id, CancellationToken ct);

@@ -27,7 +27,7 @@ namespace CourseHub.DAL.Migrations
                 column: "ParentResourceId",
                 principalTable: "Resources",
                 principalColumn: "Id",
-                onDelete: ReferentialAction.SetNull);
+                onDelete: ReferentialAction.NoAction);
         }
 
         /// <inheritdoc />

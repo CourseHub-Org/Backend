@@ -225,8 +225,12 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
         if (currentUser.IsCohortAdmin && (!currentUser.SuggestedLevel.HasValue || !await work.Subjects.HasLevelAsync(resource.SubjectId, currentUser.SuggestedLevel.Value, ct))) return Error.Forbidden();
         var stored = resource.StoredFileName;
+        await using var transaction = await work.BeginTransactionAsync(ct);
+        await work.Resources.DetachChildrenAsync([id], ct);
+        await work.SaveChangesAsync(ct);
         work.Resources.Remove(resource);
         await work.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         try { if (resource.ExternalUrl is null) await storage.DeleteAsync(stored, ct); }
         catch (Exception ex) { logger.LogWarning(ex, "Could not remove stored file for deleted resource {ResourceId}", id); }
         return Result.Success();

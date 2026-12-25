@@ -110,6 +110,10 @@ public sealed class CurriculumSeeder(AppDbContext db, IFileStorage storage, ILog
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
+        var excludedResourceIds = excludedSubjects.SelectMany(x => x.Resources).Select(x => x.Id).ToArray();
+        var children = await db.Resources.Where(x => x.ParentResourceId.HasValue && excludedResourceIds.Contains(x.ParentResourceId.Value)).ToListAsync(cancellationToken);
+        foreach (var child in children) child.ParentResourceId = null;
+        await db.SaveChangesAsync(cancellationToken);
         db.Resources.RemoveRange(excludedSubjects.SelectMany(x => x.Resources));
         db.Subjects.RemoveRange(excludedSubjects);
         removedLinks += excludedSubjects.Sum(x => x.SubjectSpecializations.Count);

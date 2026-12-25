@@ -329,6 +329,8 @@ public sealed class AdminService(
         var storedFiles = resources.Where(resource => resource.ExternalUrl is null).Select(resource => resource.StoredFileName).ToArray();
         await using (var transaction = await work.BeginTransactionAsync(ct))
         {
+            await work.Resources.DetachChildrenAsync(resources.Select(resource => resource.Id).ToArray(), ct);
+            await work.SaveChangesAsync(ct);
             if (!string.IsNullOrWhiteSpace(student.Email))
                 await work.Users.AddBlacklistedEmailAsync(student.Email.Trim().ToUpperInvariant(), timeProvider.GetUtcNow().UtcDateTime, ct);
             foreach (var resource in resources) work.Resources.Remove(resource);

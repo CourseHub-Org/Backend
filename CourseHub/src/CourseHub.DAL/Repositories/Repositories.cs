@@ -54,6 +54,12 @@ public sealed class SubjectRepository(AppDbContext db) : Repository<Subject>(db)
 
 public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(db), IResourceRepository
 {
+    public async Task DetachChildrenAsync(IReadOnlyCollection<int> parentIds, CancellationToken ct)
+    {
+        if (parentIds.Count == 0) return;
+        var children = await Db.Resources.Where(x => x.ParentResourceId.HasValue && parentIds.Contains(x.ParentResourceId.Value)).ToListAsync(ct);
+        foreach (var child in children) child.ParentResourceId = null;
+    }
     public async Task<IReadOnlyList<Resource>> ListRelatedAsync(int parentId, CancellationToken ct) =>
         await Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy)
             .Where(x => x.ParentResourceId == parentId).OrderByDescending(x => x.UploadedAt).ThenByDescending(x => x.Id).ToListAsync(ct);

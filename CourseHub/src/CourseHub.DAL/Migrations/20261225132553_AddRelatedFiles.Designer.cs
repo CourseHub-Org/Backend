@@ -525,7 +525,7 @@ namespace CourseHub.DAL.Migrations
                     b.HasOne("CourseHub.Domain.Entities.Resource", "ParentResource")
                         .WithMany("RelatedFiles")
                         .HasForeignKey("ParentResourceId")
-                        .OnDelete(DeleteBehavior.SetNull);
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.HasOne("CourseHub.Domain.Entities.Subject", "Subject")
                         .WithMany("Resources")
