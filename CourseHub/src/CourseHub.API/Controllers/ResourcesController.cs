@@ -11,6 +11,9 @@ namespace CourseHub.Controllers;
 [Route("api/resources")]
 public sealed class ResourcesController(IResourceService service) : ApiControllerBase
 {
+    [AllowAnonymous, HttpGet("{id:int}/related")]
+    public async Task<IActionResult> Related(int id, CancellationToken ct) =>
+        Handle(await service.ListRelatedAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), rows => Envelope(rows));
     [AllowAnonymous, HttpGet("subject/{subjectId:int}")]
     public async Task<IActionResult> BySubject(int subjectId, [FromQuery] string? order = "desc", [FromQuery] int page = 1, [FromQuery] int pageSize = 20, CancellationToken ct = default) =>
         Handle(await service.ListBySubjectAsync(subjectId, order, page, pageSize, User.IsInRole(Domain.Constants.Roles.Admin), ct), rows => Envelope(rows));
@@ -23,13 +26,17 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
     public async Task<IActionResult> Get(int id, CancellationToken ct) =>
         Handle(await service.GetAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), dto => Envelope(dto));
 
+    [Authorize(Roles = Domain.Constants.Roles.Student + "," + Domain.Constants.Roles.Admin + "," + Domain.Constants.Roles.CohortAdmin), EnableRateLimiting("upload"), HttpPost("drive-link")]
+    public async Task<IActionResult> AddDriveLink([FromBody] DriveLinkUpload request, CancellationToken ct) =>
+        Handle(await service.AddDriveLinkAsync(request, ct), dto => Envelope(dto, StatusCodes.Status201Created));
+
     [Authorize(Roles = Domain.Constants.Roles.Student + "," + Domain.Constants.Roles.Admin + "," + Domain.Constants.Roles.CohortAdmin), EnableRateLimiting("upload"), HttpPost, RequestSizeLimit(Domain.Constants.Limits.MaxUploadRequestSizeBytes), Consumes("multipart/form-data")]
     public async Task<IActionResult> Upload([FromForm] UploadForm form, CancellationToken ct)
     {
         var file = form.File;
         await using var stream = file?.OpenReadStream() ?? Stream.Null;
         var request = new ResourceUpload(form.Title, form.Description, form.Category, form.AcademicYear, form.SubjectId,
-            stream, file?.FileName ?? string.Empty, file?.ContentType ?? string.Empty, file?.Length ?? 0);
+            stream, file?.FileName ?? string.Empty, file?.ContentType ?? string.Empty, file?.Length ?? 0, form.ParentResourceId);
         return Handle(await service.UploadAsync(request, ct), dto => Envelope(dto, StatusCodes.Status201Created));
     }
 
@@ -57,6 +64,7 @@ public sealed class ResourcesController(IResourceService service) : ApiControlle
         public ResourceCategory Category { get; set; }
         public short? AcademicYear { get; set; }
         public int SubjectId { get; set; }
+        public int? ParentResourceId { get; set; }
         public IFormFile? File { get; set; }
     }
 }

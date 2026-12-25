@@ -106,6 +106,7 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
         b.Property(x => x.OriginalFileName).HasMaxLength(255).IsRequired();
         b.Property(x => x.StoredFileName).HasMaxLength(255).IsRequired();
         b.Property(x => x.ContentType).HasMaxLength(100).IsRequired();
+        b.Property(x => x.ExternalUrl).HasMaxLength(2048);
         b.Property(x => x.ContentHash).HasColumnType("char(64)").IsRequired();
         b.Property(x => x.UploadedAt).HasColumnType("datetime2");
         b.HasIndex(x => x.StoredFileName).IsUnique();
@@ -113,6 +114,7 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
         b.HasIndex(x => new { x.SubjectId, x.UploadedAt, x.Id }).IsDescending(false, true, true);
         b.HasIndex(x => new { x.UploadedAt, x.Id }).IsDescending(true, true);
         b.HasIndex(x => x.UploadedById);
+        b.HasOne(x => x.ParentResource).WithMany(x => x.RelatedFiles).HasForeignKey(x => x.ParentResourceId).OnDelete(DeleteBehavior.SetNull);
         b.HasOne(x => x.Subject).WithMany(x => x.Resources).HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.UploadedBy).WithMany(x => x.UploadedResources).HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
     }

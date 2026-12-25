@@ -222,6 +222,10 @@ namespace CourseHub.DAL.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("ExternalUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("nvarchar(2048)");
+
                     b.Property<long>("FileSize")
                         .HasColumnType("bigint");
 
@@ -229,6 +233,9 @@ namespace CourseHub.DAL.Migrations
                         .IsRequired()
                         .HasMaxLength(255)
                         .HasColumnType("nvarchar(255)");
+
+                    b.Property<int?>("ParentResourceId")
+                        .HasColumnType("int");
 
                     b.Property<string>("StoredFileName")
                         .IsRequired()
@@ -251,6 +258,8 @@ namespace CourseHub.DAL.Migrations
                         .HasColumnType("nvarchar(450)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ParentResourceId");
 
                     b.HasIndex("StoredFileName")
                         .IsUnique();
@@ -514,6 +523,11 @@ namespace CourseHub.DAL.Migrations
 
             modelBuilder.Entity("CourseHub.Domain.Entities.Resource", b =>
                 {
+                    b.HasOne("CourseHub.Domain.Entities.Resource", "ParentResource")
+                        .WithMany("RelatedFiles")
+                        .HasForeignKey("ParentResourceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("CourseHub.Domain.Entities.Subject", "Subject")
                         .WithMany("Resources")
                         .HasForeignKey("SubjectId")
@@ -525,6 +539,8 @@ namespace CourseHub.DAL.Migrations
                         .HasForeignKey("UploadedById")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("ParentResource");
 
                     b.Navigation("Subject");
 
@@ -604,6 +620,11 @@ namespace CourseHub.DAL.Migrations
             modelBuilder.Entity("CourseHub.Domain.Entities.ApplicationUser", b =>
                 {
                     b.Navigation("UploadedResources");
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.Resource", b =>
+                {
+                    b.Navigation("RelatedFiles");
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.Specialization", b =>

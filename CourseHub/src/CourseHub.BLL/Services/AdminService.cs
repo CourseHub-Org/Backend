@@ -326,7 +326,7 @@ public sealed class AdminService(
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
 
         var resources = await work.Resources.ListByUploaderAsync(student.Id, ct);
-        var storedFiles = resources.Select(resource => resource.StoredFileName).ToArray();
+        var storedFiles = resources.Where(resource => resource.ExternalUrl is null).Select(resource => resource.StoredFileName).ToArray();
         await using (var transaction = await work.BeginTransactionAsync(ct))
         {
             if (!string.IsNullOrWhiteSpace(student.Email))

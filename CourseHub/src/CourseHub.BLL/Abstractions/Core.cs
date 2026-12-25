@@ -94,10 +94,12 @@ public interface ISubjectService
 
 public interface IResourceService
 {
+    Task<Result<IReadOnlyList<ResourceDto>>> ListRelatedAsync(int id, bool isAdmin, CancellationToken ct);
     Task<Result<PagedResult<ResourceDto>>> ListBySubjectAsync(int subjectId, string? order, int page, int pageSize, bool isAdmin, CancellationToken ct);
     Task<Result<PagedResult<ResourceDto>>> SearchAsync(string? query, string? order, int? subjectId, ResourceCategory? category, int page, int pageSize, bool isAdmin, CancellationToken ct);
     Task<Result<ResourceDto>> GetAsync(int id, bool isAdmin, CancellationToken ct);
     Task<Result<ResourceDto>> UploadAsync(ResourceUpload request, CancellationToken ct);
+    Task<Result<ResourceDto>> AddDriveLinkAsync(DriveLinkUpload request, CancellationToken ct);
     Task<Result<ResourceDto>> UpdateMetadataAsync(int id, ResourceMetadataUpdate request, CancellationToken ct);
     Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct);
     Task<Result> DeleteAsync(int id, CancellationToken ct);
