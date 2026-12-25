@@ -98,7 +98,7 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
 {
     public void Configure(EntityTypeBuilder<Resource> b)
     {
-        b.ToTable("Resources", t => t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam')"));
+        b.ToTable("Resources", t => t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam')"));
         b.HasKey(x => x.Id);
         b.Property(x => x.Title).HasMaxLength(200).IsRequired();
         b.Property<string>("NormalizedTitle").HasMaxLength(200).HasComputedColumnSql("UPPER(LTRIM(RTRIM([Title])))", stored: true);

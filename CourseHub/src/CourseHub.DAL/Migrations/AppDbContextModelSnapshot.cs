@@ -276,8 +276,7 @@ namespace CourseHub.DAL.Migrations
                         .IsUnique();
 
                     b.HasIndex("SubjectId", "NormalizedTitle")
-                        .IsUnique()
-                        .HasFilter(null);
+                        .IsUnique();
 
                     b.HasIndex("UploadedAt", "Id")
                         .IsDescending();
@@ -287,7 +286,7 @@ namespace CourseHub.DAL.Migrations
 
                     b.ToTable("Resources", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam')");
+                            t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam')");
                         });
                 });
 
