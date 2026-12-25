@@ -4,6 +4,22 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CourseHub.DAL.Configurations;
 
+public sealed class ResourceReportConfiguration : IEntityTypeConfiguration<ResourceReport>
+{
+    public void Configure(EntityTypeBuilder<ResourceReport> b)
+    {
+        b.ToTable("ResourceReports");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Reason).HasConversion<string>().HasMaxLength(30);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
+        b.Property(x => x.Details).HasMaxLength(1000).IsRequired();
+        b.HasIndex(x => new { x.ResourceId, x.ReporterId }).IsUnique();
+        b.HasIndex(x => new { x.CreatedAt, x.Id }).IsDescending();
+        b.HasOne(x => x.Resource).WithMany().HasForeignKey(x => x.ResourceId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Reporter).WithMany().HasForeignKey(x => x.ReporterId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class ResourceFeedbackConfiguration : IEntityTypeConfiguration<ResourceFeedback>
 {
     public void Configure(EntityTypeBuilder<ResourceFeedback> b)
