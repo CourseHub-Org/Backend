@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Security;
 using System.Text;
+using System.Text.Json;
 using CourseHub.Services;
 using CourseHub.Controllers;
 using Microsoft.AspNetCore.Authorization;
@@ -73,8 +74,10 @@ public sealed class GeminiAiServiceTests
         Assert.True(result.IsSuccess);
         Assert.False(result.Value.InScope);
         Assert.Equal(AiAssistantPromptPolicy.ScopeRefusal, result.Value.Answer);
-        Assert.Contains("systemInstruction", sentPayload);
-        Assert.Contains("contents", sentPayload);
+        using var payload = JsonDocument.Parse(sentPayload!);
+        var instruction = payload.RootElement.GetProperty("systemInstruction").GetProperty("parts")[0].GetProperty("text").GetString();
+        Assert.Contains("كل سؤال في قسم منفصل بعنوان ###", instruction);
+        Assert.True(payload.RootElement.TryGetProperty("contents", out _));
     }
 
     [Fact]
