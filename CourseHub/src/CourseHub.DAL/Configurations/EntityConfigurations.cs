@@ -4,6 +4,25 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CourseHub.DAL.Configurations;
 
+public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notification>
+{
+    public void Configure(EntityTypeBuilder<Notification> b)
+    {
+        b.ToTable("Notifications");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(40).IsRequired();
+        b.Property(x => x.Title).HasMaxLength(150).IsRequired();
+        b.Property(x => x.Message).HasMaxLength(500).IsRequired();
+        b.Property(x => x.Link).HasMaxLength(300);
+        b.Property(x => x.CreatedAtUtc).HasColumnType("datetime2");
+        b.Property(x => x.ReadAtUtc).HasColumnType("datetime2");
+        b.HasIndex(x => new { x.RecipientId, x.CreatedAtUtc, x.Id }).IsDescending(false, true, true);
+        b.HasIndex(x => new { x.RecipientId, x.ReadAtUtc });
+        b.HasOne(x => x.Recipient).WithMany().HasForeignKey(x => x.RecipientId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.Actor).WithMany().HasForeignKey(x => x.ActorId).OnDelete(DeleteBehavior.NoAction);
+    }
+}
+
 public sealed class ResourceQuestionConfiguration : IEntityTypeConfiguration<ResourceQuestion>
 {
     public void Configure(EntityTypeBuilder<ResourceQuestion> b)
