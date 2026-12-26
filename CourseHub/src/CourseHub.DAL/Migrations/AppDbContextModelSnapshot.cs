@@ -646,6 +646,57 @@ namespace CourseHub.DAL.Migrations
                     b.ToTable("ResourceReports", (string)null);
                 });
 
+            modelBuilder.Entity("CourseHub.Domain.Entities.SiteVisitor", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("FirstSeenAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime>("LastSeenAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("VisitCount")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FirstSeenAtUtc");
+
+                    b.HasIndex("LastSeenAtUtc");
+
+                    b.ToTable("SiteVisitors", (string)null);
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.SiteVisitorDay", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<DateTime>("DayStartUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int>("PageViews")
+                        .HasColumnType("int");
+
+                    b.Property<Guid>("VisitorId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("DayStartUtc");
+
+                    b.HasIndex("VisitorId", "DayStartUtc")
+                        .IsUnique();
+
+                    b.ToTable("SiteVisitorDays", (string)null);
+                });
+
             modelBuilder.Entity("CourseHub.Domain.Entities.Specialization", b =>
                 {
                     b.Property<int>("Id")

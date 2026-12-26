@@ -21,6 +21,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<BlacklistedEmail> BlacklistedEmails => Set<BlacklistedEmail>();
     public DbSet<PendingRegistration> PendingRegistrations => Set<PendingRegistration>();
+    public DbSet<SiteVisitor> SiteVisitors => Set<SiteVisitor>();
+    public DbSet<SiteVisitorDay> SiteVisitorDays => Set<SiteVisitorDay>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
