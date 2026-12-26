@@ -30,16 +30,10 @@ public sealed class GeminiAiService(HttpClient httpClient, IConfiguration config
     private const int MaxDocxXmlCharacters = 12_000_000;
     private static readonly string[] SupportedModels =
     [
-        "gemini-4-hydrogen",
-        "gemini-4-carbon",
-        "gemini-4-neon",
-        "gemini-helium",
-        "gemini-3.8-flash",
-        "gemini-3.6-flash",
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
-        "gemini-3.1-pro-preview",
-        "gemini-3-flash-preview"
+        "gemini-3.6-flash",
+        "gemini-3.8-flash"
     ];
     private const string SystemInstruction =
         "أنت مساعد ملفات دراسي. أخرج JSON فقط بالشكل {\"inScope\": boolean, \"answer\": string}. اكتب الإجابة باللهجة المصرية الطبيعية. " +
@@ -49,21 +43,16 @@ public sealed class GeminiAiService(HttpClient httpClient, IConfiguration config
         "لو الطلب خارج النطاق، اجعل inScope=false وanswer بالضبط: أقدر أساعدك في الملف اللي رفعته بس—ألخّصه أو أشرحه أو أرتّب محتواه أو أجاوب على أسئلته. ما تخمّنش عند عدم وضوح الملف.";
 
     public async Task<Result<AiAnalysisResult>> AnalyzeAsync(
-        byte[] fileBytes, string fileName, string? prompt, AiActionType actionType, string? requestedModel, string userId, CancellationToken cancellationToken)
+        byte[] fileBytes, string fileName, string? prompt, AiActionType actionType, string userId, CancellationToken cancellationToken)
     {
-        var model = ResolveModel(requestedModel);
-        if (model is null)
-            return Error.Validation(new Dictionary<string, string[]>
-            {
-                ["model"] = ["اختار موديل Gemini مدعوم لتحليل الملفات."]
-            });
+        var primaryModel = DefaultModel;
 
         prompt = prompt?.Trim() ?? string.Empty;
         var refusal = AiAssistantPromptPolicy.GetRefusal(prompt, actionType);
         if (refusal is not null)
         {
             logger.LogInformation("AI request refused for user {UserId} at {TimestampUtc}; reason {Reason}.", userId, DateTimeOffset.UtcNow, "request_out_of_scope");
-            return new AiAnalysisResult(false, refusal, model);
+            return new AiAnalysisResult(false, refusal, primaryModel);
         }
 
         var apiKey = configuration["AiAssistant:ApiKey"];
@@ -82,7 +71,7 @@ public sealed class GeminiAiService(HttpClient httpClient, IConfiguration config
             if (AiAssistantPromptPolicy.IsFullProjectRequest(extraction.Text))
             {
                 logger.LogInformation("AI request refused for user {UserId} at {TimestampUtc}; reason {Reason}.", userId, DateTimeOffset.UtcNow, "file_requests_full_project");
-                return new AiAnalysisResult(false, AiAssistantPromptPolicy.ScopeRefusal, model);
+                return new AiAnalysisResult(false, AiAssistantPromptPolicy.ScopeRefusal, primaryModel);
             }
             if (prompt.Length == 0) prompt = AiAssistantPromptPolicy.DefaultPrompt(actionType);
             parts = [
@@ -98,7 +87,7 @@ public sealed class GeminiAiService(HttpClient httpClient, IConfiguration config
             if (extension == ".pdf" && AiAssistantPromptPolicy.IsFullProjectRequest(ExtractPdfText(fileBytes)))
             {
                 logger.LogInformation("AI request refused for user {UserId} at {TimestampUtc}; reason {Reason}.", userId, DateTimeOffset.UtcNow, "file_requests_full_project");
-                return new AiAnalysisResult(false, AiAssistantPromptPolicy.ScopeRefusal, model);
+                return new AiAnalysisResult(false, AiAssistantPromptPolicy.ScopeRefusal, primaryModel);
             }
             if (prompt.Length == 0) prompt = AiAssistantPromptPolicy.DefaultPrompt(actionType);
             parts = [
@@ -132,58 +121,62 @@ public sealed class GeminiAiService(HttpClient httpClient, IConfiguration config
             }
         };
 
-        using var request = new HttpRequestMessage(HttpMethod.Post,
-            $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent")
-        {
-            Content = JsonContent.Create(payload)
-        };
-        request.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
-
         try
         {
-            using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            foreach (var model in SupportedModels)
             {
-                logger.LogWarning("Gemini request failed with status {StatusCode}.", (int)response.StatusCode);
-                var code = (int)response.StatusCode == 429 ? "ai_rate_limited" : "ai_provider_error";
-                var message = (int)response.StatusCode == 429
-                    ? "وصلنا للحد المؤقت لاستخدام الموديل. جرّب تاني بعد شوية."
-                    : "الموديل مقدرش يعالج الملف دلوقتي. راجع إعدادات الموديل أو جرّب تاني.";
-                return Error.ServiceUnavailable(code, message);
+                using var request = new HttpRequestMessage(HttpMethod.Post,
+                    $"https://generativelanguage.googleapis.com/v1beta/models/{Uri.EscapeDataString(model)}:generateContent")
+                {
+                    Content = JsonContent.Create(payload)
+                };
+                request.Headers.TryAddWithoutValidation("x-goog-api-key", apiKey);
+                using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
+                if ((int)response.StatusCode == 429)
+                {
+                    logger.LogWarning("Gemini model {Model} quota exhausted; trying the next configured model.", model);
+                    continue;
+                }
+                if (!response.IsSuccessStatusCode)
+                {
+                    logger.LogWarning("Gemini request failed with status {StatusCode} for model {Model}.", (int)response.StatusCode, model);
+                    return Error.ServiceUnavailable("ai_provider_error", "الموديل مقدرش يعالج الملف دلوقتي. راجع إعدادات الموديل أو جرّب تاني.");
+                }
+
+                await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
+                using var document = await JsonDocument.ParseAsync(responseStream, cancellationToken: cancellationToken);
+                var root = document.RootElement;
+                if (!root.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array || candidates.GetArrayLength() == 0)
+                    return Error.ServiceUnavailable("ai_empty_response", "الموديل مرجّعش نتيجة. جرّب بصياغة طلب تانية.");
+                var firstCandidate = candidates[0];
+                if (!firstCandidate.TryGetProperty("content", out var content)
+                    || !content.TryGetProperty("parts", out var responseParts)
+                    || responseParts.ValueKind != JsonValueKind.Array)
+                    return Error.ServiceUnavailable("ai_invalid_response", "وصل رد غير مفهوم من خدمة الذكاء الاصطناعي.");
+
+                var rawResult = string.Join("\n", responseParts.EnumerateArray()
+                    .Where(part => part.TryGetProperty("text", out _))
+                    .Select(part => part.GetProperty("text").GetString())
+                    .Where(text => !string.IsNullOrWhiteSpace(text)));
+                if (string.IsNullOrWhiteSpace(rawResult))
+                    return Error.ServiceUnavailable("ai_empty_response", "الموديل مرجّعش نتيجة. جرّب بصياغة طلب تانية.");
+                using var structured = JsonDocument.Parse(rawResult);
+                var rootResult = structured.RootElement;
+                if (rootResult.ValueKind != JsonValueKind.Object
+                    || !rootResult.TryGetProperty("inScope", out var inScope)
+                    || inScope.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
+                    || !rootResult.TryGetProperty("answer", out var answer)
+                    || answer.ValueKind != JsonValueKind.String)
+                    return new AiAnalysisResult(false, AiAssistantPromptPolicy.ScopeRefusal, model);
+
+                var isInScope = inScope.GetBoolean();
+                var finalAnswer = isInScope ? answer.GetString() ?? string.Empty : AiAssistantPromptPolicy.ScopeRefusal;
+                if (string.IsNullOrWhiteSpace(finalAnswer) || AiAssistantPromptPolicy.IsFullProjectRequest(finalAnswer)
+                    || AiAssistantPromptPolicy.ContainsFullProjectOutput(finalAnswer))
+                    return new AiAnalysisResult(false, AiAssistantPromptPolicy.ScopeRefusal, model);
+                return new AiAnalysisResult(isInScope, isInScope ? finalAnswer : AiAssistantPromptPolicy.ScopeRefusal, model);
             }
-
-            await using var responseStream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            using var document = await JsonDocument.ParseAsync(responseStream, cancellationToken: cancellationToken);
-            var root = document.RootElement;
-            if (!root.TryGetProperty("candidates", out var candidates) || candidates.ValueKind != JsonValueKind.Array || candidates.GetArrayLength() == 0)
-                return Error.ServiceUnavailable("ai_empty_response", "الموديل مرجّعش نتيجة. جرّب بصياغة طلب تانية.");
-            var firstCandidate = candidates[0];
-            if (!firstCandidate.TryGetProperty("content", out var content)
-                || !content.TryGetProperty("parts", out var responseParts)
-                || responseParts.ValueKind != JsonValueKind.Array)
-                return Error.ServiceUnavailable("ai_invalid_response", "وصل رد غير مفهوم من خدمة الذكاء الاصطناعي.");
-
-            var rawResult = string.Join("\n", responseParts.EnumerateArray()
-                .Where(part => part.TryGetProperty("text", out _))
-                .Select(part => part.GetProperty("text").GetString())
-                .Where(text => !string.IsNullOrWhiteSpace(text)));
-            if (string.IsNullOrWhiteSpace(rawResult))
-                return Error.ServiceUnavailable("ai_empty_response", "الموديل مرجّعش نتيجة. جرّب بصياغة طلب تانية.");
-            using var structured = JsonDocument.Parse(rawResult);
-            var rootResult = structured.RootElement;
-            if (rootResult.ValueKind != JsonValueKind.Object
-                || !rootResult.TryGetProperty("inScope", out var inScope)
-                || inScope.ValueKind is not (JsonValueKind.True or JsonValueKind.False)
-                || !rootResult.TryGetProperty("answer", out var answer)
-                || answer.ValueKind != JsonValueKind.String)
-                return new AiAnalysisResult(false, AiAssistantPromptPolicy.ScopeRefusal, model);
-
-            var isInScope = inScope.GetBoolean();
-            var finalAnswer = isInScope ? answer.GetString() ?? string.Empty : AiAssistantPromptPolicy.ScopeRefusal;
-            if (string.IsNullOrWhiteSpace(finalAnswer) || AiAssistantPromptPolicy.IsFullProjectRequest(finalAnswer)
-                || AiAssistantPromptPolicy.ContainsFullProjectOutput(finalAnswer))
-                return new AiAnalysisResult(false, AiAssistantPromptPolicy.ScopeRefusal, model);
-            return new AiAnalysisResult(isInScope, isInScope ? finalAnswer : AiAssistantPromptPolicy.ScopeRefusal, model);
+            return Error.ServiceUnavailable("ai_rate_limited", "الموديلات المتاحة استهلكت حد الاستخدام حاليًا. جرّب تاني بعد شوية.");
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
@@ -197,16 +190,6 @@ public sealed class GeminiAiService(HttpClient httpClient, IConfiguration config
         {
             return Error.ServiceUnavailable("ai_invalid_response", "وصل رد غير مفهوم من خدمة الذكاء الاصطناعي.");
         }
-    }
-
-    private string? ResolveModel(string? requestedModel)
-    {
-        var configuredModel = configuration["AiAssistant:Model"]?.Trim();
-        var selectedModel = string.IsNullOrWhiteSpace(requestedModel)
-            ? string.IsNullOrWhiteSpace(configuredModel) ? DefaultModel : configuredModel
-            : requestedModel.Trim();
-        return SupportedModels.FirstOrDefault(model =>
-            string.Equals(model, selectedModel, StringComparison.OrdinalIgnoreCase));
     }
 
     private static (string? MimeType, Error? Error) ValidateMediaFile(byte[] bytes, string extension, int maxPdfPages)
