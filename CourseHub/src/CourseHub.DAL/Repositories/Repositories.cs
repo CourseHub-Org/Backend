@@ -76,7 +76,7 @@ public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(d
             .Where(x => x.UploadedById == userId && x.Subject.IsActive).OrderByDescending(x => x.UploadedAt).ToListAsync(ct);
     public async Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria c, CancellationToken ct)
     {
-        var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).Include(x => x.ApprovedBy).Where(x => x.ParentResourceId == null).AsQueryable();
+        var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).Include(x => x.ApprovedBy).AsQueryable();
         if (!c.IncludeInactiveSubjects) query = query.Where(x => x.Subject.IsActive);
         if (c.SubjectId.HasValue) query = query.Where(x => x.SubjectId == c.SubjectId.Value);
         if (c.Category.HasValue) query = query.Where(x => x.Category == c.Category.Value);
