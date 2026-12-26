@@ -100,8 +100,8 @@ public interface IResourceService
     Task<Result<ResourceDto>> GetAsync(int id, bool isAdmin, CancellationToken ct);
     Task<Result<ResourceDto>> UploadAsync(ResourceUpload request, CancellationToken ct);
     Task<Result<ResourceDto>> AddDriveLinkAsync(DriveLinkUpload request, CancellationToken ct);
-    Task<Result<ResourceDto>> PublishUploadAsync(ResourceUpload request, string authorId, CancellationToken ct);
-    Task<Result<ResourceDto>> PublishDriveLinkAsync(DriveLinkUpload request, string authorId, CancellationToken ct);
+    Task<Result<ResourceDto>> PublishUploadAsync(ResourceUpload request, string authorId, string? approvedById, CancellationToken ct);
+    Task<Result<ResourceDto>> PublishDriveLinkAsync(DriveLinkUpload request, string authorId, string? approvedById, CancellationToken ct);
     Task<Result<ResourceDto>> UpdateMetadataAsync(int id, ResourceMetadataUpdate request, CancellationToken ct);
     Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct);
     Task<Result> DeleteAsync(int id, CancellationToken ct);

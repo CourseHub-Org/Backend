@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CourseHub.Services;
 
-public sealed record ChangeReceipt(int RequestId, string Status);
+public sealed record ChangeReceipt(int RequestId, string Status, int? ResourceId = null);
 
 public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, ICurrentUser user,
     IResourceService resources, ILogger<ResourceChangeQueue> logger)
@@ -36,6 +36,9 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
             s.Level == user.SuggestedLevel.Value && s.SpecializationId == specialization.Value, ct);
     }
 
+    private async Task<bool> CanPublishImmediatelyAsync(int subjectId, CancellationToken ct) =>
+        (user.IsAdmin || user.IsCohortAdmin) && await CanReviewSubjectAsync(subjectId, ct);
+
     private async Task<Error?> ValidateAsync(string title, int subjectId, CancellationToken ct)
     {
         if (!user.IsAuthenticated || string.IsNullOrWhiteSpace(user.UserId)) return Error.Unauthorized();
@@ -59,6 +62,14 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
             input.Length <= 0 || input.Length > Limits.MaxFileSizeBytes ||
             !Enum.IsDefined(input.Category) || input.Description?.Length > 1000)
             return Error.Validation(new Dictionary<string, string[]> { ["file"] = ["Invalid file or metadata."] });
+        if (await CanPublishImmediatelyAsync(input.SubjectId, ct))
+        {
+            var published = await resources.PublishUploadAsync(input, user.UserId!, user.UserId, ct);
+            return published.IsSuccess
+                ? new ChangeReceipt(0, ChangeStatus.Approved.ToString(), published.Value.Id)
+                : published.Error!;
+        }
+        if (user.IsAdmin || user.IsCohortAdmin) return Error.Forbidden();
         var path = $"moderation/{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
         await storage.SaveAsync(input.Content, path, ct);
         var row = new ResourceChangeRequest { Kind = ChangeKind.Upload, RequesterId = user.UserId!,
@@ -79,6 +90,14 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
             !string.Equals(url.Host, "drive.google.com", StringComparison.OrdinalIgnoreCase) ||
             !url.IsDefaultPort || !string.IsNullOrEmpty(url.UserInfo) || url.AbsolutePath == "/" || url.AbsoluteUri.Length > 2048)
             return Error.Validation(new Dictionary<string, string[]> { ["url"] = ["Invalid link or metadata."] });
+        if (await CanPublishImmediatelyAsync(input.SubjectId, ct))
+        {
+            var published = await resources.PublishDriveLinkAsync(input, user.UserId!, user.UserId, ct);
+            return published.IsSuccess
+                ? new ChangeReceipt(0, ChangeStatus.Approved.ToString(), published.Value.Id)
+                : published.Error!;
+        }
+        if (user.IsAdmin || user.IsCohortAdmin) return Error.Forbidden();
         var row = new ResourceChangeRequest { Kind = ChangeKind.DriveLink, RequesterId = user.UserId!,
             SubjectId = input.SubjectId, ParentResourceId = input.ParentResourceId, Title = input.Title.Trim(),
             Description = input.Description?.Trim(), Category = input.Category, AcademicYear = input.AcademicYear,
@@ -125,12 +144,12 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
                     result = await resources.DeleteAsync(row.ResourceId!.Value, ct);
                 else if (row.Kind == ChangeKind.DriveLink)
                     result = await resources.PublishDriveLinkAsync(new DriveLinkUpload(row.Title, row.Description, row.Category,
-                        row.AcademicYear, row.SubjectId, row.ExternalUrl!, row.ParentResourceId), row.RequesterId, ct);
+                        row.AcademicYear, row.SubjectId, row.ExternalUrl!, row.ParentResourceId), row.RequesterId, user.UserId, ct);
                 else
                 {
                     await using var stream = await storage.OpenReadAsync(row.StoredPath!, ct);
                     result = await resources.PublishUploadAsync(new ResourceUpload(row.Title, row.Description, row.Category,
-                        row.AcademicYear, row.SubjectId, stream, row.FileName!, row.ContentType!, row.Length, row.ParentResourceId), row.RequesterId, ct);
+                        row.AcademicYear, row.SubjectId, stream, row.FileName!, row.ContentType!, row.Length, row.ParentResourceId), row.RequesterId, user.UserId, ct);
                 }
                 if (!result.IsSuccess)
                 {
@@ -160,6 +179,6 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
             try { await storage.DeleteAsync(row.StoredPath, CancellationToken.None); }
             catch (Exception ex) { logger.LogWarning(ex, "Could not remove staged file for request {Id}", id); }
         }
-        return new ChangeReceipt(row.Id, row.Status.ToString());
+        return new ChangeReceipt(row.Id, row.Status.ToString(), row.ResourceId);
     }
 }

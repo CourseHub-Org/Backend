@@ -64,19 +64,19 @@ public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(d
         foreach (var child in children) child.ParentResourceId = null;
     }
     public async Task<IReadOnlyList<Resource>> ListRelatedAsync(int parentId, CancellationToken ct) =>
-        await Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy)
+        await Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).Include(x => x.ApprovedBy)
             .Where(x => x.ParentResourceId == parentId).OrderByDescending(x => x.UploadedAt).ThenByDescending(x => x.Id).ToListAsync(ct);
     public Task<Resource?> GetWithDetailsAsync(int id, CancellationToken ct) =>
-        Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).FirstOrDefaultAsync(x => x.Id == id, ct);
+        Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).Include(x => x.ApprovedBy).FirstOrDefaultAsync(x => x.Id == id, ct);
     public Task<Resource?> GetTrackedAsync(int id, CancellationToken ct) => Db.Resources.Include(x => x.Subject).FirstOrDefaultAsync(x => x.Id == id, ct);
     public async Task<IReadOnlyList<Resource>> ListByUploaderAsync(string userId, CancellationToken ct) =>
         await Db.Resources.Where(x => x.UploadedById == userId).ToListAsync(ct);
     public async Task<IReadOnlyList<Resource>> ListByUploaderWithDetailsAsync(string userId, CancellationToken ct) =>
-        await Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy)
+        await Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).Include(x => x.ApprovedBy)
             .Where(x => x.UploadedById == userId && x.Subject.IsActive).OrderByDescending(x => x.UploadedAt).ToListAsync(ct);
     public async Task<PagedResult<Resource>> SearchAsync(ResourceSearchCriteria c, CancellationToken ct)
     {
-        var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).Where(x => x.ParentResourceId == null).AsQueryable();
+        var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).Include(x => x.ApprovedBy).Where(x => x.ParentResourceId == null).AsQueryable();
         if (!c.IncludeInactiveSubjects) query = query.Where(x => x.Subject.IsActive);
         if (c.SubjectId.HasValue) query = query.Where(x => x.SubjectId == c.SubjectId.Value);
         if (c.Category.HasValue) query = query.Where(x => x.Category == c.Category.Value);
