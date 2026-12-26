@@ -14,6 +14,8 @@ public sealed class ApplicationUser : IdentityUser
     public bool IsIpBanned { get; set; }
     public string? LastKnownIpAddress { get; set; }
     public DateTime CreatedAt { get; set; }
+    public DateTime? LastLoginAtUtc { get; set; }
+    public DateTime? LastInactivityReminderAtUtc { get; set; }
     public Specialization? Specialization { get; set; }
     public ICollection<Resource> UploadedResources { get; set; } = new List<Resource>();
 }
