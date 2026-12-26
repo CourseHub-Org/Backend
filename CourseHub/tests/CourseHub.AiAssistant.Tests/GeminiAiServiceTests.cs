@@ -77,6 +77,8 @@ public sealed class GeminiAiServiceTests
         using var payload = JsonDocument.Parse(sentPayload!);
         var instruction = payload.RootElement.GetProperty("systemInstruction").GetProperty("parts")[0].GetProperty("text").GetString();
         Assert.Contains("اكتب كل سؤال بعنوان ### مستقل", instruction);
+        Assert.Contains("من غير كلمة (السؤال:)", instruction);
+        Assert.Contains("الإجابة والشرح في نفس السطر أو الفقرة", instruction);
         Assert.Contains("code fence للكود والرسم", instruction);
         Assert.Contains("حل كل الأسئلة المطلوبة في الملف بالترتيب", instruction);
         Assert.True(payload.RootElement.TryGetProperty("contents", out _));
