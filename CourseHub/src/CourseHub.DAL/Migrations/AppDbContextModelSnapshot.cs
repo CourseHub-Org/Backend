@@ -266,6 +266,9 @@ namespace CourseHub.DAL.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
+                    b.Property<string>("ApprovedById")
+                        .HasColumnType("nvarchar(450)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ParentResourceId");
@@ -274,6 +277,8 @@ namespace CourseHub.DAL.Migrations
                         .IsUnique();
 
                     b.HasIndex("UploadedById");
+
+                    b.HasIndex("ApprovedById");
 
                     b.HasIndex("SubjectId", "ContentHash")
                         .IsUnique();
@@ -798,6 +803,13 @@ namespace CourseHub.DAL.Migrations
                     b.Navigation("Subject");
 
                     b.Navigation("UploadedBy");
+
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "ApprovedBy")
+                        .WithMany()
+                        .HasForeignKey("ApprovedById")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.Navigation("ApprovedBy");
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.ResourceAnswer", b =>

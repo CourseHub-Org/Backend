@@ -197,9 +197,11 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
         b.HasIndex(x => new { x.SubjectId, x.UploadedAt, x.Id }).IsDescending(false, true, true);
         b.HasIndex(x => new { x.UploadedAt, x.Id }).IsDescending(true, true);
         b.HasIndex(x => x.UploadedById);
+        b.HasIndex(x => x.ApprovedById);
         b.HasOne(x => x.ParentResource).WithMany(x => x.RelatedFiles).HasForeignKey(x => x.ParentResourceId).OnDelete(DeleteBehavior.NoAction);
         b.HasOne(x => x.Subject).WithMany(x => x.Resources).HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.UploadedBy).WithMany(x => x.UploadedResources).HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
+        b.HasOne(x => x.ApprovedBy).WithMany().HasForeignKey(x => x.ApprovedById).OnDelete(DeleteBehavior.NoAction);
     }
 }
 

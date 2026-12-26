@@ -32,14 +32,14 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     };
 
     public Task<Result<ResourceDto>> AddDriveLinkAsync(DriveLinkUpload request, CancellationToken ct) =>
-        AddDriveLinkCoreAsync(request, currentUser.UserId, ct);
+        AddDriveLinkCoreAsync(request, currentUser.UserId, null, ct);
 
-    public Task<Result<ResourceDto>> PublishDriveLinkAsync(DriveLinkUpload request, string authorId, CancellationToken ct) =>
+    public Task<Result<ResourceDto>> PublishDriveLinkAsync(DriveLinkUpload request, string authorId, string? approvedById, CancellationToken ct) =>
         currentUser.IsAdmin || currentUser.IsCohortAdmin
-            ? AddDriveLinkCoreAsync(request, authorId, ct)
+            ? AddDriveLinkCoreAsync(request, authorId, approvedById, ct)
             : Task.FromResult(Result<ResourceDto>.Failure(Error.Forbidden()));
 
-    private async Task<Result<ResourceDto>> AddDriveLinkCoreAsync(DriveLinkUpload request, string? authorId, CancellationToken ct)
+    private async Task<Result<ResourceDto>> AddDriveLinkCoreAsync(DriveLinkUpload request, string? authorId, string? approvedById, CancellationToken ct)
     {
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
         if (currentUser.Role != Roles.Student && currentUser.Role != Roles.Admin && !currentUser.IsCohortAdmin) return Error.Forbidden();
@@ -70,7 +70,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         {
             Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
             AcademicYear = request.AcademicYear, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId,
-            UploadedById = authorId!, UploadedAt = timeProvider.GetUtcNow().UtcDateTime,
+            UploadedById = authorId!, ApprovedById = approvedById, UploadedAt = timeProvider.GetUtcNow().UtcDateTime,
             ExternalUrl = link, OriginalFileName = "Google Drive", StoredFileName = $"links/{Guid.NewGuid():N}",
             ContentType = "application/x-google-drive-link", FileSize = 0, ContentHash = hash
         };
@@ -107,14 +107,14 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     }
 
     public Task<Result<ResourceDto>> UploadAsync(ResourceUpload request, CancellationToken ct) =>
-        UploadCoreAsync(request, currentUser.UserId, ct);
+        UploadCoreAsync(request, currentUser.UserId, null, ct);
 
-    public Task<Result<ResourceDto>> PublishUploadAsync(ResourceUpload request, string authorId, CancellationToken ct) =>
+    public Task<Result<ResourceDto>> PublishUploadAsync(ResourceUpload request, string authorId, string? approvedById, CancellationToken ct) =>
         currentUser.IsAdmin || currentUser.IsCohortAdmin
-            ? UploadCoreAsync(request, authorId, ct)
+            ? UploadCoreAsync(request, authorId, approvedById, ct)
             : Task.FromResult(Result<ResourceDto>.Failure(Error.Forbidden()));
 
-    private async Task<Result<ResourceDto>> UploadCoreAsync(ResourceUpload request, string? authorId, CancellationToken ct)
+    private async Task<Result<ResourceDto>> UploadCoreAsync(ResourceUpload request, string? authorId, string? approvedById, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
@@ -174,7 +174,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
             Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
             AcademicYear = request.AcademicYear, OriginalFileName = safeName, StoredFileName = relative,
             ContentType = isPdf ? PdfContentType : isImage ? imageType.ContentType : DownloadContentType, FileSize = bytes.LongLength, ContentHash = hash, UploadedAt = now,
-            UploadedById = authorId!, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId
+            UploadedById = authorId!, ApprovedById = approvedById, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId
         };
         try
         {
@@ -303,6 +303,6 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
 
     private static ResourceDto Map(Resource r) => new(r.Id, r.Title, r.Description, r.Category, r.AcademicYear, r.OriginalFileName, r.FileSize, r.UploadedAt,
         new ResourceUploaderDto(r.UploadedBy?.Id ?? r.UploadedById, r.UploadedBy?.FullName ?? string.Empty),
-        new ResourceSubjectDto(r.Subject?.Id ?? r.SubjectId, r.Subject?.Code ?? string.Empty, r.Subject?.Name ?? string.Empty), r.ContentType, r.ParentResourceId, r.ExternalUrl);
+        new ResourceSubjectDto(r.Subject?.Id ?? r.SubjectId, r.Subject?.Code ?? string.Empty, r.Subject?.Name ?? string.Empty), r.ContentType, r.ParentResourceId, r.ExternalUrl, r.ApprovedBy is null ? null : new ResourceUploaderDto(r.ApprovedBy.Id, r.ApprovedBy.FullName));
 }
 

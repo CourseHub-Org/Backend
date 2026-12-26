@@ -17,10 +17,12 @@ public sealed class Resource
     public string ContentHash { get; set; } = string.Empty;
     public DateTime UploadedAt { get; set; }
     public string UploadedById { get; set; } = string.Empty;
+    public string? ApprovedById { get; set; }
     public int SubjectId { get; set; }
     public int? ParentResourceId { get; set; }
     public Resource? ParentResource { get; set; }
     public ICollection<Resource> RelatedFiles { get; set; } = new List<Resource>();
     public ApplicationUser UploadedBy { get; set; } = null!;
+    public ApplicationUser? ApprovedBy { get; set; }
     public Subject Subject { get; set; } = null!;
 }

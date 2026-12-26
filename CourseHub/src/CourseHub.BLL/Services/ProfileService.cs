@@ -28,7 +28,8 @@ public sealed class ProfileService(UserManager<ApplicationUser> users, IUnitOfWo
             resource.Id, resource.Title, resource.Description, resource.Category, resource.AcademicYear,
             resource.OriginalFileName, resource.FileSize, resource.UploadedAt,
             new ResourceUploaderDto(resource.UploadedById, resource.UploadedBy.FullName),
-            new ResourceSubjectDto(resource.Subject.Id, resource.Subject.Code, resource.Subject.Name), resource.ContentType)).ToArray();
+            new ResourceSubjectDto(resource.Subject.Id, resource.Subject.Code, resource.Subject.Name), resource.ContentType, resource.ParentResourceId, resource.ExternalUrl,
+            resource.ApprovedBy is null ? null : new ResourceUploaderDto(resource.ApprovedBy.Id, resource.ApprovedBy.FullName))).ToArray();
 
         return new PublicProfileDto(profile.Id, profile.FullName, profile.Email ?? string.Empty, profile.StudentCode,
             profile.EnrollmentYear, level, specialization, files.Length, files);

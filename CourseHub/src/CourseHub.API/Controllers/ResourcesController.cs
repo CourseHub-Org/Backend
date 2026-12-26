@@ -29,7 +29,7 @@ public sealed class ResourcesController(IResourceService service, ResourceChange
 
     [Authorize(Roles = Domain.Constants.Roles.Student + "," + Domain.Constants.Roles.Admin + "," + Domain.Constants.Roles.CohortAdmin), EnableRateLimiting("upload"), HttpPost("drive-link")]
     public async Task<IActionResult> AddDriveLink([FromBody] DriveLinkUpload request, CancellationToken ct) =>
-        Handle(await changes.DriveAsync(request, ct), dto => Envelope(dto, StatusCodes.Status202Accepted));
+        Handle(await changes.DriveAsync(request, ct), dto => Envelope(dto, dto.Status == "Approved" ? StatusCodes.Status201Created : StatusCodes.Status202Accepted));
 
     [Authorize(Roles = Domain.Constants.Roles.Student + "," + Domain.Constants.Roles.Admin + "," + Domain.Constants.Roles.CohortAdmin), EnableRateLimiting("upload"), HttpPost, RequestSizeLimit(Domain.Constants.Limits.MaxUploadRequestSizeBytes), Consumes("multipart/form-data")]
     public async Task<IActionResult> Upload([FromForm] UploadForm form, CancellationToken ct)
@@ -38,7 +38,7 @@ public sealed class ResourcesController(IResourceService service, ResourceChange
         await using var stream = file?.OpenReadStream() ?? Stream.Null;
         var request = new ResourceUpload(form.Title, form.Description, form.Category, form.AcademicYear, form.SubjectId,
             stream, file?.FileName ?? string.Empty, file?.ContentType ?? string.Empty, file?.Length ?? 0, form.ParentResourceId);
-        return Handle(await changes.UploadAsync(request, ct), dto => Envelope(dto, StatusCodes.Status202Accepted));
+        return Handle(await changes.UploadAsync(request, ct), dto => Envelope(dto, dto.Status == "Approved" ? StatusCodes.Status201Created : StatusCodes.Status202Accepted));
     }
 
     [AllowAnonymous, HttpGet("{id:int}/download")]
