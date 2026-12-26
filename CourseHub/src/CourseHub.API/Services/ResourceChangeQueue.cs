@@ -11,7 +11,7 @@ namespace CourseHub.Services;
 public sealed record ChangeReceipt(int RequestId, string Status, int? ResourceId = null);
 
 public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, ICurrentUser user,
-    IResourceService resources, ILogger<ResourceChangeQueue> logger)
+    IResourceService resources, NotificationService notifications, ILogger<ResourceChangeQueue> logger)
 {
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
         { ".pdf", ".html", ".htm", ".jpg", ".jpeg", ".png", ".webp" };
@@ -79,6 +79,8 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
             StoredPath = path, CreatedAt = DateTime.UtcNow };
         try { db.ResourceChangeRequests.Add(row); await db.SaveChangesAsync(ct); }
         catch { await storage.DeleteAsync(path, CancellationToken.None); throw; }
+        await notifications.NotifyReviewersAsync(row.SubjectId, user.UserId, NotificationKind.ResourceRequest,
+            "\u0637\u0644\u0628 \u0645\u0631\u0627\u062c\u0639\u0629 \u062c\u062f\u064a\u062f", $"\u0641\u064a \u0637\u0644\u0628 \u0631\u0641\u0639 \u062c\u062f\u064a\u062f: {row.Title}", "#admin/changes", ct);
         return new ChangeReceipt(row.Id, row.Status.ToString());
     }
 
@@ -104,6 +106,8 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
             ExternalUrl = input.Url.Trim(), CreatedAt = DateTime.UtcNow };
         db.ResourceChangeRequests.Add(row);
         await db.SaveChangesAsync(ct);
+        await notifications.NotifyReviewersAsync(row.SubjectId, user.UserId, NotificationKind.ResourceRequest,
+            "\u0637\u0644\u0628 \u0645\u0631\u0627\u062c\u0639\u0629 \u062c\u062f\u064a\u062f", $"\u0641\u064a \u0637\u0644\u0628 \u0646\u0634\u0631 \u0631\u0627\u0628\u0637 \u062c\u062f\u064a\u062f: {row.Title}", "#admin/changes", ct);
         return new ChangeReceipt(row.Id, row.Status.ToString());
     }
 
@@ -121,6 +125,8 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
             CreatedAt = DateTime.UtcNow };
         db.ResourceChangeRequests.Add(row);
         await db.SaveChangesAsync(ct);
+        await notifications.NotifyReviewersAsync(row.SubjectId, user.UserId, NotificationKind.ResourceRequest,
+            "\u0637\u0644\u0628 \u0645\u0631\u0627\u062c\u0639\u0629 \u062c\u062f\u064a\u062f", $"\u0641\u064a \u0637\u0644\u0628 \u062d\u0630\u0641 \u0645\u0644\u0641: {row.Title}", "#admin/changes", ct);
         return new ChangeReceipt(row.Id, row.Status.ToString());
     }
 
@@ -179,6 +185,12 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
             try { await storage.DeleteAsync(row.StoredPath, CancellationToken.None); }
             catch (Exception ex) { logger.LogWarning(ex, "Could not remove staged file for request {Id}", id); }
         }
+        var title = approve ? "\u0627\u062a\u0648\u0627\u0641\u0642 \u0639\u0644\u0649 \u0637\u0644\u0628\u0643" : "\u0627\u062a\u0631\u0641\u0636 \u0637\u0644\u0628\u0643";
+        var message = approve
+            ? $"\u0627\u0644\u0623\u062f\u0645\u0646 \u0648\u0627\u0641\u0642 \u0639\u0644\u0649 \u0637\u0644\u0628\u0643: {row.Title}"
+            : $"\u0627\u0644\u0623\u062f\u0645\u0646 \u0631\u0641\u0636 \u0637\u0644\u0628\u0643: {row.Title}. \u0627\u0644\u0633\u0628\u0628: {row.RejectionReason}";
+        await notifications.CreateAsync(row.RequesterId, user.UserId, NotificationKind.ResourceRequest, title, message,
+            row.Kind == ChangeKind.Delete ? "#resources" : row.ResourceId.HasValue ? $"#file/{row.ResourceId}" : null, ct);
         return new ChangeReceipt(row.Id, row.Status.ToString(), row.ResourceId);
     }
 }

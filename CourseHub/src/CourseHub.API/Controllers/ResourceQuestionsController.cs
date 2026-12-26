@@ -1,5 +1,6 @@
 using CourseHub.BLL.Abstractions;
 using CourseHub.Common;
+using CourseHub.Services;
 using CourseHub.DAL;
 using CourseHub.Domain.Entities;
 using Microsoft.AspNetCore.Authorization;
@@ -9,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CourseHub.Controllers;
 
 [Route("api/resources/{resourceId:int}/questions")]
-public sealed class ResourceQuestionsController(AppDbContext db, ICurrentUser user) : ApiControllerBase
+public sealed class ResourceQuestionsController(AppDbContext db, ICurrentUser user, NotificationService notifications) : ApiControllerBase
 {
     public sealed record TextInput(string Text);
 
@@ -36,9 +37,13 @@ public sealed class ResourceQuestionsController(AppDbContext db, ICurrentUser us
         if (string.IsNullOrWhiteSpace(user.UserId)) return Unauthorized();
         if (string.IsNullOrWhiteSpace(input.Text) || input.Text.Trim().Length > 2000) return BadRequest();
         if (!await Visible(resourceId, ct)) return NotFound();
+        var target = await db.Resources.AsNoTracking().Where(r => r.Id == resourceId)
+            .Select(r => new { r.UploadedById, r.Title }).SingleAsync(ct);
         db.ResourceQuestions.Add(new ResourceQuestion { ResourceId = resourceId, AuthorId = user.UserId,
             Text = input.Text.Trim(), CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync(ct);
+        await notifications.CreateAsync(target.UploadedById, user.UserId, NotificationKind.ResourceQuestion,
+            "\u0633\u0624\u0627\u0644 \u062c\u062f\u064a\u062f \u0639\u0644\u0649 \u0645\u0644\u0641\u0643", $"\u062d\u062f \u0633\u0623\u0644 \u0633\u0624\u0627\u0644 \u0639\u0644\u0649 \u0645\u0644\u0641\u0643: {target.Title}", $"#file/{resourceId}", ct);
         return Envelope(new { created = true }, 201);
     }
 
@@ -61,9 +66,16 @@ public sealed class ResourceQuestionsController(AppDbContext db, ICurrentUser us
         if (string.IsNullOrWhiteSpace(user.UserId)) return Unauthorized();
         if (string.IsNullOrWhiteSpace(input.Text) || input.Text.Trim().Length > 2000) return BadRequest();
         if (!await Visible(resourceId, ct) || !await db.ResourceQuestions.AnyAsync(q => q.Id == questionId && q.ResourceId == resourceId, ct)) return NotFound();
+        var target = await db.ResourceQuestions.AsNoTracking().Where(q => q.Id == questionId)
+            .Select(q => new { q.AuthorId, q.ResourceId, q.Resource.UploadedById, q.Resource.Title }).SingleAsync(ct);
         db.ResourceAnswers.Add(new ResourceAnswer { QuestionId = questionId, AuthorId = user.UserId,
             Text = input.Text.Trim(), CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync(ct);
+        var message = $"\u0641\u064a \u0625\u062c\u0627\u0628\u0629 \u062c\u062f\u064a\u062f\u0629 \u0639\u0644\u0649 \u0633\u0624\u0627\u0644\u0643 \u0641\u064a \u0645\u0644\u0641: {target.Title}";
+        await notifications.CreateAsync(target.AuthorId, user.UserId, NotificationKind.QuestionAnswer,
+            "\u0625\u062c\u0627\u0628\u0629 \u062c\u062f\u064a\u062f\u0629 \u0639\u0644\u0649 \u0633\u0624\u0627\u0644\u0643", message, $"#file/{target.ResourceId}", ct);
+        await notifications.CreateAsync(target.UploadedById, user.UserId, NotificationKind.QuestionAnswer,
+            "\u0625\u062c\u0627\u0628\u0629 \u062c\u062f\u064a\u062f\u0629 \u0639\u0644\u0649 \u0645\u0644\u0641\u0643", message, $"#file/{target.ResourceId}", ct);
         return Envelope(new { created = true }, 201);
     }
 }

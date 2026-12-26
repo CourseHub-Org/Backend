@@ -196,6 +196,58 @@ namespace CourseHub.DAL.Migrations
                     b.ToTable("BlacklistedEmails", (string)null);
                 });
 
+            modelBuilder.Entity("CourseHub.Domain.Entities.Notification", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("ActorId")
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .HasColumnType("nvarchar(40)");
+
+                    b.Property<string>("Link")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("Message")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReadAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("RecipientId")
+                        .IsRequired()
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ActorId");
+
+                    b.HasIndex("RecipientId", "ReadAtUtc");
+
+                    b.HasIndex("RecipientId", "CreatedAtUtc", "Id")
+                        .IsDescending(false, true, true);
+
+                    b.ToTable("Notifications", (string)null);
+                });
+
             modelBuilder.Entity("CourseHub.Domain.Entities.Resource", b =>
                 {
                     b.Property<int>("Id")
@@ -206,6 +258,9 @@ namespace CourseHub.DAL.Migrations
 
                     b.Property<short?>("AcademicYear")
                         .HasColumnType("smallint");
+
+                    b.Property<string>("ApprovedById")
+                        .HasColumnType("nvarchar(450)");
 
                     b.Property<string>("Category")
                         .IsRequired()
@@ -266,10 +321,9 @@ namespace CourseHub.DAL.Migrations
                         .IsRequired()
                         .HasColumnType("nvarchar(450)");
 
-                    b.Property<string>("ApprovedById")
-                        .HasColumnType("nvarchar(450)");
-
                     b.HasKey("Id");
+
+                    b.HasIndex("ApprovedById");
 
                     b.HasIndex("ParentResourceId");
 
@@ -277,8 +331,6 @@ namespace CourseHub.DAL.Migrations
                         .IsUnique();
 
                     b.HasIndex("UploadedById");
-
-                    b.HasIndex("ApprovedById");
 
                     b.HasIndex("SubjectId", "ContentHash")
                         .IsUnique();
@@ -779,8 +831,31 @@ namespace CourseHub.DAL.Migrations
                     b.Navigation("Specialization");
                 });
 
+            modelBuilder.Entity("CourseHub.Domain.Entities.Notification", b =>
+                {
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "Actor")
+                        .WithMany()
+                        .HasForeignKey("ActorId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "Recipient")
+                        .WithMany()
+                        .HasForeignKey("RecipientId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Actor");
+
+                    b.Navigation("Recipient");
+                });
+
             modelBuilder.Entity("CourseHub.Domain.Entities.Resource", b =>
                 {
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "ApprovedBy")
+                        .WithMany()
+                        .HasForeignKey("ApprovedById")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.HasOne("CourseHub.Domain.Entities.Resource", "ParentResource")
                         .WithMany("RelatedFiles")
                         .HasForeignKey("ParentResourceId")
@@ -798,18 +873,13 @@ namespace CourseHub.DAL.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
 
+                    b.Navigation("ApprovedBy");
+
                     b.Navigation("ParentResource");
 
                     b.Navigation("Subject");
 
                     b.Navigation("UploadedBy");
-
-                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "ApprovedBy")
-                        .WithMany()
-                        .HasForeignKey("ApprovedById")
-                        .OnDelete(DeleteBehavior.NoAction);
-
-                    b.Navigation("ApprovedBy");
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.ResourceAnswer", b =>

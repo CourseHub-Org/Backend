@@ -18,6 +18,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ResourceAnswer> ResourceAnswers => Set<ResourceAnswer>();
     public DbSet<ResourceChangeRequest> ResourceChangeRequests => Set<ResourceChangeRequest>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+    public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<BlacklistedEmail> BlacklistedEmails => Set<BlacklistedEmail>();
 
     protected override void OnModelCreating(ModelBuilder builder)
