@@ -50,6 +50,7 @@ public sealed class Program
         builder.Services.AddScoped<ICurrentUser, CourseHub.Services.CurrentUser>();
         builder.Services.AddScoped<CourseHub.Services.ResourceChangeQueue>();
         builder.Services.AddScoped<CourseHub.Services.NotificationService>();
+        builder.Services.AddHostedService<CourseHub.Services.InactivityEmailReminderService>();
         builder.Services.AddScoped<ITokenService, CourseHub.Services.JwtTokenService>();
         builder.Services.AddScoped<IEmailSender, CourseHub.Services.SmtpEmailSender>();
         builder.Services.AddHttpClient<CourseHub.Services.GeminiAiService>(client =>

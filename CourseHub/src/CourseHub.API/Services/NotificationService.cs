@@ -1,10 +1,11 @@
 using CourseHub.DAL;
+using CourseHub.BLL.Abstractions;
 using CourseHub.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CourseHub.Services;
 
-public sealed class NotificationService(AppDbContext db, ILogger<NotificationService> logger)
+public sealed class NotificationService(AppDbContext db, IEmailSender emailSender, ILogger<NotificationService> logger)
 {
     public async Task NotifyReviewersAsync(int subjectId, string? actorId, NotificationKind kind,
         string title, string message, string? link, CancellationToken ct)
@@ -45,7 +46,10 @@ public sealed class NotificationService(AppDbContext db, ILogger<NotificationSer
         {
             foreach (var notification in notifications) db.Entry(notification).State = Microsoft.EntityFrameworkCore.EntityState.Detached;
             logger.LogWarning(ex, "Could not notify moderators about subject {SubjectId}", subjectId);
+            return;
         }
+        foreach (var notification in notifications)
+            await SendImportantEmailAsync(notification, ct);
     }
 
     public async Task CreateAsync(string? recipientId, string? actorId, NotificationKind kind,
@@ -63,6 +67,26 @@ public sealed class NotificationService(AppDbContext db, ILogger<NotificationSer
         {
             db.Entry(notification).State = Microsoft.EntityFrameworkCore.EntityState.Detached;
             logger.LogWarning(ex, "Could not create {Kind} notification for user {UserId}", kind, recipientId);
+            return;
+        }
+        await SendImportantEmailAsync(notification, ct);
+    }
+
+    private async Task SendImportantEmailAsync(Notification notification, CancellationToken ct)
+    {
+        if (notification.Kind is not (NotificationKind.ResourceRequest or NotificationKind.ResourceReport)) return;
+        try
+        {
+            var recipient = await db.Users.AsNoTracking().Where(user => user.Id == notification.RecipientId)
+                .Select(user => new { user.Email, user.FullName, user.EmailConfirmed, user.IsActive, user.IsBanned })
+                .SingleOrDefaultAsync(ct);
+            if (recipient is null || string.IsNullOrWhiteSpace(recipient.Email) || !recipient.EmailConfirmed || !recipient.IsActive || recipient.IsBanned) return;
+            await emailSender.SendNotificationEmailAsync(recipient.Email, recipient.FullName,
+                $"[CourseHub] {notification.Title}", notification.Title, notification.Message, notification.Link, ct);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Could not send {Kind} email notification to user {UserId}", notification.Kind, notification.RecipientId);
         }
     }
 }

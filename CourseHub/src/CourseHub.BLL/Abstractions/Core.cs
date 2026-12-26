@@ -38,6 +38,7 @@ public interface IEmailSender
 {
     Task SendRegistrationCodeAsync(string email, string fullName, string code, CancellationToken ct);
     Task SendContactMessageAsync(string name, string email, string subject, string message, CancellationToken ct);
+    Task SendNotificationEmailAsync(string email, string fullName, string subject, string title, string message, string? link, CancellationToken ct);
 }
 
 public interface IAdminService

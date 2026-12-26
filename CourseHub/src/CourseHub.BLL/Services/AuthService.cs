@@ -436,6 +436,8 @@ public sealed class AuthService(
 
     private async Task<AuthSession> CreateSessionAsync(ApplicationUser user, CancellationToken ct)
     {
+        user.LastLoginAtUtc = timeProvider.GetUtcNow().UtcDateTime;
+        if (!(await users.UpdateAsync(user)).Succeeded) throw new InvalidOperationException("Could not update user login timestamp.");
         var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
         var pair = tokens.CreateRefreshToken();
         var refreshExpiry = timeProvider.GetUtcNow().AddDays(jwt.Value.RefreshTokenDays).UtcDateTime;
