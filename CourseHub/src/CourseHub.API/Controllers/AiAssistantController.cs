@@ -36,7 +36,7 @@ public sealed class AiAssistantController(GeminiAiService service, IConfiguratio
         await using var input = form.File.OpenReadStream();
         await using var buffer = new MemoryStream((int)form.File.Length);
         await input.CopyToAsync(buffer, ct);
-        var result = await service.AnalyzeAsync(buffer.ToArray(), form.File.FileName, form.Prompt, form.ActionType!.Value, form.Model,
+        var result = await service.AnalyzeAsync(buffer.ToArray(), form.File.FileName, form.Prompt, form.ActionType!.Value,
             User.FindFirst("sub")?.Value ?? User.Identity?.Name ?? "unknown", ct);
         return Handle(result, answer => Envelope(answer));
     }
@@ -51,8 +51,5 @@ public sealed class AiAssistantController(GeminiAiService service, IConfiguratio
 
         [Required]
         public AiActionType? ActionType { get; set; }
-
-        [StringLength(100)]
-        public string? Model { get; set; }
     }
 }
