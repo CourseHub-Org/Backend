@@ -79,10 +79,20 @@ public sealed class NotificationService(AppDbContext db, IEmailSender emailSende
         {
             var recipient = await db.Users.AsNoTracking().Where(user => user.Id == notification.RecipientId)
                 .Select(user => new { user.Email, user.FullName, user.EmailConfirmed, user.IsActive, user.IsBanned })
-                .SingleOrDefaultAsync(ct);
-            if (recipient is null || string.IsNullOrWhiteSpace(recipient.Email) || !recipient.EmailConfirmed || !recipient.IsActive || recipient.IsBanned) return;
+                .SingleOrDefaultAsync(CancellationToken.None);
+            if (recipient is null || string.IsNullOrWhiteSpace(recipient.Email) || !recipient.IsActive || recipient.IsBanned)
+            {
+                logger.LogWarning("Email notification skipped because recipient {UserId} has no active deliverable address", notification.RecipientId);
+                return;
+            }
+            if (!recipient.EmailConfirmed)
+            {
+                logger.LogInformation("Email notification skipped because recipient {UserId} has not confirmed their address", notification.RecipientId);
+                return;
+            }
             await emailSender.SendNotificationEmailAsync(recipient.Email, recipient.FullName,
-                $"[CourseHub] {notification.Title}", notification.Title, notification.Message, notification.Link, ct);
+                $"[CourseHub] {notification.Title}", notification.Title, notification.Message, notification.Link, CancellationToken.None);
+            logger.LogInformation("Sent {Kind} email notification to user {UserId}", notification.Kind, notification.RecipientId);
         }
         catch (Exception ex)
         {
