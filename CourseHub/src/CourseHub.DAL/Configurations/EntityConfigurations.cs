@@ -132,6 +132,31 @@ public sealed class AuditLogConfiguration : IEntityTypeConfiguration<AuditLog>
     }
 }
 
+public sealed class SiteVisitorConfiguration : IEntityTypeConfiguration<SiteVisitor>
+{
+    public void Configure(EntityTypeBuilder<SiteVisitor> b)
+    {
+        b.ToTable("SiteVisitors");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.FirstSeenAtUtc).HasColumnType("datetime2");
+        b.Property(x => x.LastSeenAtUtc).HasColumnType("datetime2");
+        b.HasIndex(x => x.LastSeenAtUtc);
+        b.HasIndex(x => x.FirstSeenAtUtc);
+    }
+}
+
+public sealed class SiteVisitorDayConfiguration : IEntityTypeConfiguration<SiteVisitorDay>
+{
+    public void Configure(EntityTypeBuilder<SiteVisitorDay> b)
+    {
+        b.ToTable("SiteVisitorDays");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.DayStartUtc).HasColumnType("datetime2");
+        b.HasIndex(x => new { x.VisitorId, x.DayStartUtc }).IsUnique();
+        b.HasIndex(x => x.DayStartUtc);
+    }
+}
+
 public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<ApplicationUser>
 {
     public void Configure(EntityTypeBuilder<ApplicationUser> b)
