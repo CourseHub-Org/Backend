@@ -109,7 +109,7 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
         var studentRoleId = await Db.Roles.Where(x => x.NormalizedName == "STUDENT").Select(x => x.Id).FirstOrDefaultAsync(ct);
         if (studentRoleId is null) return [];
         var query = Db.Users.AsNoTracking().Include(x => x.Specialization)
-            .Where(x => Db.UserRoles.Any(role => role.UserId == x.Id && role.RoleId == studentRoleId));
+            .Where(x => x.EmailConfirmed && Db.UserRoles.Any(role => role.UserId == x.Id && role.RoleId == studentRoleId));
         if (enrollmentYear.HasValue) query = query.Where(x => x.EnrollmentYear == enrollmentYear.Value);
         return await query.OrderBy(x => x.EnrollmentYear).ThenBy(x => x.FullName).ToListAsync(ct);
     }
@@ -142,6 +142,23 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
             BlacklistedAtUtc = blacklistedAtUtc
         }, ct);
     }
+}
+
+public sealed class PendingRegistrationRepository(AppDbContext db) : IPendingRegistrationRepository
+{
+    public Task<PendingRegistration?> FindByEmailAsync(string email, CancellationToken ct) =>
+        db.PendingRegistrations.SingleOrDefaultAsync(x => x.Email == email, ct);
+
+    public Task<bool> StudentCodeExistsAsync(string studentCode, string? exceptEmail, CancellationToken ct) =>
+        db.PendingRegistrations.AnyAsync(x => x.StudentCode == studentCode && x.Email != exceptEmail, ct);
+
+    public Task AddAsync(PendingRegistration registration, CancellationToken ct) =>
+        db.PendingRegistrations.AddAsync(registration, ct).AsTask();
+
+    public void Remove(PendingRegistration registration) => db.PendingRegistrations.Remove(registration);
+
+    public async Task RemoveExpiredAsync(DateTime nowUtc, CancellationToken ct) =>
+        await db.PendingRegistrations.Where(x => x.VerificationCodeExpiresAtUtc <= nowUtc).ExecuteDeleteAsync(ct);
 }
 
 

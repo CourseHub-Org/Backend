@@ -6,12 +6,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CourseHub.DAL;
 
-public sealed class UnitOfWork(AppDbContext db, SpecializationRepository specializations, SubjectRepository subjects, ResourceRepository resources, UserRepository users) : IUnitOfWork
+public sealed class UnitOfWork(AppDbContext db, SpecializationRepository specializations, SubjectRepository subjects, ResourceRepository resources, UserRepository users, PendingRegistrationRepository pendingRegistrations) : IUnitOfWork
 {
     public ISpecializationRepository Specializations => specializations;
     public ISubjectRepository Subjects => subjects;
     public IResourceRepository Resources => resources;
     public IUserRepository Users => users;
+    public IPendingRegistrationRepository PendingRegistrations => pendingRegistrations;
     public async Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct) =>
         new UnitOfWorkTransaction(await db.Database.BeginTransactionAsync(ct));
 

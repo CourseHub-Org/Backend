@@ -148,6 +148,24 @@ public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<Appl
     }
 }
 
+public sealed class PendingRegistrationConfiguration : IEntityTypeConfiguration<PendingRegistration>
+{
+    public void Configure(EntityTypeBuilder<PendingRegistration> b)
+    {
+        b.ToTable("PendingRegistrations");
+        b.HasKey(x => x.Email);
+        b.Property(x => x.Email).HasMaxLength(256).IsRequired();
+        b.Property(x => x.FullName).HasMaxLength(150).IsRequired();
+        b.Property(x => x.StudentCode).HasMaxLength(8).IsRequired();
+        b.Property(x => x.VerificationCodeHash).HasColumnType("char(64)").IsRequired();
+        b.Property(x => x.VerificationCodeExpiresAtUtc).HasColumnType("datetime2");
+        b.Property(x => x.CreatedAtUtc).HasColumnType("datetime2");
+        b.Property(x => x.LastKnownIpAddress).HasMaxLength(45);
+        b.HasIndex(x => x.StudentCode).IsUnique();
+        b.HasIndex(x => x.VerificationCodeExpiresAtUtc);
+    }
+}
+
 public sealed class SpecializationConfiguration : IEntityTypeConfiguration<Specialization>
 {
     public void Configure(EntityTypeBuilder<Specialization> b)

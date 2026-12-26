@@ -40,6 +40,7 @@ public sealed class AuthService(
         var validation = await registerValidator.ValidateAsync(request, ct);
         if (!validation.IsValid) return Error.Validation(Details(validation.Errors));
         var email = request.Email.Trim().ToLowerInvariant();
+        await unitOfWork.PendingRegistrations.RemoveExpiredAsync(timeProvider.GetUtcNow().UtcDateTime, ct);
         if (await unitOfWork.Users.IsEmailBlacklistedAsync(email.ToUpperInvariant(), ct))
             return Error.Forbidden("email_blacklisted", "This email is blocked from registering.");
         var existingUser = await users.FindByEmailAsync(email);
@@ -47,21 +48,16 @@ public sealed class AuthService(
         {
             if (existingUser.EmailConfirmed)
                 return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists.");
-            if (!existingUser.IsActive || existingUser.IsBanned) return Error.Forbidden("account_banned", "This account is disabled.");
-            if (normalizedIp is not null)
-            {
-                existingUser.LastKnownIpAddress = normalizedIp;
-                if (!(await users.UpdateAsync(existingUser)).Succeeded) return Error.Unexpected();
-            }
-            if (await users.HasPasswordAsync(existingUser))
-            {
-                var removedPassword = await users.RemovePasswordAsync(existingUser);
-                if (!removedPassword.Succeeded) return Error.Unexpected();
-            }
-            return await IssueRegistrationCodeAsync(existingUser, ct);
+            // Older builds created an Identity user before OTP verification. Remove that
+            // abandoned shell and restart through the pending-registration flow below.
+            var removed = await users.DeleteAsync(existingUser);
+            if (!removed.Succeeded) return Error.Unexpected();
         }
         if (await unitOfWork.Users.StudentCodeExistsAsync(request.StudentCode, ct))
             return Error.Conflict(ErrorCodes.StudentCodeTaken, "A student with this code already exists.");
+        var pendingForCode = await unitOfWork.PendingRegistrations.StudentCodeExistsAsync(request.StudentCode, email, ct);
+        if (pendingForCode)
+            return Error.Conflict(ErrorCodes.StudentCodeTaken, "A registration with this student code is already awaiting email verification.");
         Specialization? specialization = null;
         if (GetCurrentLevel(request.EnrollmentYear) >= 3)
         {
@@ -72,24 +68,19 @@ public sealed class AuthService(
                 return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for years 3 and 4.");
         }
 
-        var user = new ApplicationUser
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var pending = await unitOfWork.PendingRegistrations.FindByEmailAsync(email, ct);
+        if (pending is null)
         {
-            UserName = email, Email = email, FullName = request.FullName.Trim(), StudentCode = request.StudentCode,
-            EnrollmentYear = request.EnrollmentYear, SpecializationId = specialization?.Id,
-            IsActive = true, CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
-            LastKnownIpAddress = normalizedIp
-        };
-        // Do not persist a password before the owner proves control of the email.
-        var created = await users.CreateAsync(user);
-        if (!created.Succeeded) return Error.Validation(IdentityDetails(created));
-        var assigned = await users.AddToRoleAsync(user, Domain.Constants.Roles.Student);
-        if (!assigned.Succeeded)
-        {
-            await users.DeleteAsync(user);
-            logger.LogError("Could not assign Student role to new user {UserId}", user.Id);
-            return Error.Unexpected();
+            pending = new PendingRegistration { Email = email, CreatedAtUtc = now };
+            await unitOfWork.PendingRegistrations.AddAsync(pending, ct);
         }
-        return await IssueRegistrationCodeAsync(user, ct);
+        pending.FullName = request.FullName.Trim();
+        pending.StudentCode = request.StudentCode.Trim();
+        pending.EnrollmentYear = request.EnrollmentYear;
+        pending.SpecializationId = specialization?.Id;
+        pending.LastKnownIpAddress = normalizedIp;
+        return await IssueRegistrationCodeAsync(pending, ct);
     }
 
     public async Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, string? ip, CancellationToken ct)
@@ -100,10 +91,30 @@ public sealed class AuthService(
         var email = request.Email.Trim().ToLowerInvariant();
         if (!GmailAddress.IsValid(email))
             return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Enter a valid Gmail address, such as name@gmail.com."] });
-        var user = await users.FindByEmailAsync(email);
-        if (user is null || user.EmailConfirmed || !user.IsActive || user.IsBanned)
-            return new RegistrationEmailCodeResponse(email, RegistrationOtpLifetimeSeconds);
-        return await IssueRegistrationCodeAsync(user, ct);
+        await unitOfWork.PendingRegistrations.RemoveExpiredAsync(timeProvider.GetUtcNow().UtcDateTime, ct);
+        var pending = await unitOfWork.PendingRegistrations.FindByEmailAsync(email, ct);
+        if (pending is null)
+        {
+            // Migrate incomplete accounts created by earlier versions into the pending table.
+            var legacyUser = await users.FindByEmailAsync(email);
+            if (legacyUser is null || legacyUser.EmailConfirmed)
+                return new RegistrationEmailCodeResponse(email, RegistrationOtpLifetimeSeconds);
+            pending = new PendingRegistration
+            {
+                Email = email,
+                FullName = legacyUser.FullName,
+                StudentCode = legacyUser.StudentCode ?? string.Empty,
+                EnrollmentYear = legacyUser.EnrollmentYear ?? (short)0,
+                SpecializationId = legacyUser.SpecializationId,
+                CreatedAtUtc = timeProvider.GetUtcNow().UtcDateTime,
+                LastKnownIpAddress = normalizedIp
+            };
+            await unitOfWork.PendingRegistrations.AddAsync(pending, ct);
+            var removed = await users.DeleteAsync(legacyUser);
+            if (!removed.Succeeded) return Error.Unexpected();
+            await unitOfWork.SaveChangesAsync(ct);
+        }
+        return await IssueRegistrationCodeAsync(pending, ct);
     }
 
     public async Task<Result<AuthSession>> VerifyRegistrationEmailAsync(RegistrationEmailCodeRequest request, string? ip, CancellationToken ct)
@@ -117,73 +128,82 @@ public sealed class AuthService(
             return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Enter a valid Gmail address, such as name@gmail.com."] });
         if (string.IsNullOrWhiteSpace(request.Password))
             return Error.Validation(new Dictionary<string, string[]> { ["password"] = ["Enter a password for your account."] });
-        var user = await users.FindByEmailAsync(email);
-        if (user is null || user.EmailConfirmed)
+        await unitOfWork.PendingRegistrations.RemoveExpiredAsync(timeProvider.GetUtcNow().UtcDateTime, ct);
+        var pending = await unitOfWork.PendingRegistrations.FindByEmailAsync(email, ct);
+        if (pending is null)
             return Error.Unauthorized("registration_otp_invalid", "The verification code is invalid or expired.");
         var normalizedIp = NormalizeIp(ip);
-        if (!user.IsActive || user.IsBanned || (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct)))
+        if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
             return Error.Forbidden("account_banned", "This account is disabled.");
-
-        var stored = await users.GetAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName);
-        var parts = stored?.Split('|');
-        if (parts is null || parts.Length != 3 || !long.TryParse(parts[1], out var expiryTicks) || !int.TryParse(parts[2], out var attempts))
-            return Error.Unauthorized("registration_otp_expired", "The verification code expired. Request a new code.");
-        if (attempts >= RegistrationOtpMaxAttempts)
+        if (pending.VerificationAttempts >= RegistrationOtpMaxAttempts)
             return new Error("registration_otp_locked", "Too many incorrect codes. Request a new code.", ErrorType.Locked);
-        if (new DateTime(expiryTicks, DateTimeKind.Utc) <= timeProvider.GetUtcNow())
+        if (pending.VerificationCodeExpiresAtUtc <= timeProvider.GetUtcNow().UtcDateTime)
             return Error.Unauthorized("registration_otp_expired", "The verification code expired. Request a new code.");
 
-        var expectedHash = HashRegistrationCode(user.Id, request.Code.Trim());
-        if (!FixedTimeEquals(parts[0], expectedHash))
+        var expectedHash = HashRegistrationCode(email, request.Code.Trim());
+        if (!FixedTimeEquals(pending.VerificationCodeHash, expectedHash))
         {
-            var updated = $"{parts[0]}|{parts[1]}|{attempts + 1}";
-            var saved = await users.SetAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName, updated);
-            if (!saved.Succeeded) return Error.Unexpected();
+            pending.VerificationAttempts += 1;
+            await unitOfWork.SaveChangesAsync(ct);
             return Error.Unauthorized("registration_otp_invalid", "The verification code is incorrect.");
         }
 
-        if (await users.HasPasswordAsync(user))
+        if (await users.FindByEmailAsync(email) is not null)
+            return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists.");
+        if (await unitOfWork.Users.StudentCodeExistsAsync(pending.StudentCode, ct))
+            return Error.Conflict(ErrorCodes.StudentCodeTaken, "A student with this code already exists.");
+
+        var user = new ApplicationUser
         {
-            var removedPassword = await users.RemovePasswordAsync(user);
-            if (!removedPassword.Succeeded) return Error.Unexpected();
-        }
+            UserName = email,
+            Email = email,
+            EmailConfirmed = true,
+            FullName = pending.FullName,
+            StudentCode = pending.StudentCode,
+            EnrollmentYear = pending.EnrollmentYear,
+            SpecializationId = pending.SpecializationId,
+            IsActive = true,
+            CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
+            LastKnownIpAddress = normalizedIp ?? pending.LastKnownIpAddress
+        };
+        await using var transaction = await unitOfWork.BeginTransactionAsync(ct);
+        var created = await users.CreateAsync(user);
+        if (!created.Succeeded) return Error.Validation(IdentityDetails(created));
         var passwordResult = await users.AddPasswordAsync(user, request.Password);
         if (!passwordResult.Succeeded) return Error.Validation(IdentityDetails(passwordResult));
-
-        user.EmailConfirmed = true;
-        if (normalizedIp is not null) user.LastKnownIpAddress = normalizedIp;
-        var confirmed = await users.UpdateAsync(user);
-        if (!confirmed.Succeeded) return Error.Unexpected();
-        await users.RemoveAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName);
+        var assigned = await users.AddToRoleAsync(user, Domain.Constants.Roles.Student);
+        if (!assigned.Succeeded) return Error.Unexpected();
+        unitOfWork.PendingRegistrations.Remove(pending);
+        await unitOfWork.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
         logger.LogInformation("Email verified for user {UserId}", user.Id);
         return await CreateSessionAsync(user, ct);
     }
 
-    private async Task<Result<RegistrationEmailCodeResponse>> IssueRegistrationCodeAsync(ApplicationUser user, CancellationToken ct)
+    private async Task<Result<RegistrationEmailCodeResponse>> IssueRegistrationCodeAsync(PendingRegistration pending, CancellationToken ct)
     {
         var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
-        var expiresAt = timeProvider.GetUtcNow().AddSeconds(RegistrationOtpLifetimeSeconds).UtcDateTime;
-        var tokenValue = $"{HashRegistrationCode(user.Id, code)}|{expiresAt.Ticks}|0";
-        var saved = await users.SetAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName, tokenValue);
-        if (!saved.Succeeded) return Error.Unexpected();
+        pending.VerificationCodeHash = HashRegistrationCode(pending.Email, code);
+        pending.VerificationCodeExpiresAtUtc = timeProvider.GetUtcNow().AddSeconds(RegistrationOtpLifetimeSeconds).UtcDateTime;
+        pending.VerificationAttempts = 0;
+        await unitOfWork.SaveChangesAsync(ct);
 
         try
         {
-            await emailSender.SendRegistrationCodeAsync(user.Email!, user.FullName, code, ct);
-            return new RegistrationEmailCodeResponse(user.Email!, RegistrationOtpLifetimeSeconds);
+            await emailSender.SendRegistrationCodeAsync(pending.Email, pending.FullName, code, ct);
+            return new RegistrationEmailCodeResponse(pending.Email, RegistrationOtpLifetimeSeconds);
         }
         catch (Exception ex)
         {
-            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, RegistrationOtpTokenName);
             logger.LogError("Registration verification email could not be sent ({ExceptionType})", ex.GetType().Name);
             return Error.ServiceUnavailable("email_delivery_unavailable", "Email verification is temporarily unavailable. Try again later.");
         }
     }
 
-    private string HashRegistrationCode(string userId, string code)
+    private string HashRegistrationCode(string email, string code)
     {
         var key = Encoding.UTF8.GetBytes(jwt.Value.Key);
-        var payload = Encoding.UTF8.GetBytes($"{userId}:{code}");
+        var payload = Encoding.UTF8.GetBytes($"{email}:{code}");
         return Convert.ToHexString(HMACSHA256.HashData(key, payload));
     }
 

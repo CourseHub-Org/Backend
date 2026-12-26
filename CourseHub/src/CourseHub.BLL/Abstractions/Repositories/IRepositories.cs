@@ -56,12 +56,23 @@ public interface IUserRepository
     Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct);
     Task AddBlacklistedEmailAsync(string normalizedEmail, DateTime blacklistedAtUtc, CancellationToken ct);
 }
+
+public interface IPendingRegistrationRepository
+{
+    Task<PendingRegistration?> FindByEmailAsync(string email, CancellationToken ct);
+    Task<bool> StudentCodeExistsAsync(string studentCode, string? exceptEmail, CancellationToken ct);
+    Task AddAsync(PendingRegistration registration, CancellationToken ct);
+    void Remove(PendingRegistration registration);
+    Task RemoveExpiredAsync(DateTime nowUtc, CancellationToken ct);
+}
+
 public interface IUnitOfWork
 {
     ISpecializationRepository Specializations { get; }
     ISubjectRepository Subjects { get; }
     IResourceRepository Resources { get; }
     IUserRepository Users { get; }
+    IPendingRegistrationRepository PendingRegistrations { get; }
     Task<int> SaveChangesAsync(CancellationToken ct);
     Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct);
 }

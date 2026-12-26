@@ -23,6 +23,7 @@ public static class DependencyInjection
         services.AddScoped<SubjectRepository>();
         services.AddScoped<ResourceRepository>();
         services.AddScoped<UserRepository>();
+        services.AddScoped<PendingRegistrationRepository>();
         services.AddScoped<IUnitOfWork, UnitOfWork>();
         services.AddScoped<IResourceFeedbackStore, ResourceFeedbackStore>();
         services.AddSingleton<IFileStorage>(_ => new LocalFileStorage(environment.ContentRootPath, configuration["Storage:RootPath"] ?? "storage"));
