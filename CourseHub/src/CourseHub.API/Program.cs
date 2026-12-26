@@ -51,7 +51,8 @@ public sealed class Program
         builder.Services.AddScoped<CourseHub.Services.ResourceChangeQueue>();
         builder.Services.AddScoped<ITokenService, CourseHub.Services.JwtTokenService>();
         builder.Services.AddScoped<IEmailSender, CourseHub.Services.SmtpEmailSender>();
-        builder.Services.AddHttpClient<CourseHub.Services.GeminiAiService>(client => client.Timeout = TimeSpan.FromSeconds(90));
+        builder.Services.AddHttpClient<CourseHub.Services.GeminiAiService>(client =>
+            client.Timeout = TimeSpan.FromSeconds(Math.Clamp(builder.Configuration.GetValue("AiAssistant:TimeoutSeconds", 90), 10, 180)));
 
         builder.Services.AddIdentityCore<ApplicationUser>(options =>
         {
@@ -124,12 +125,30 @@ public sealed class Program
         });
         builder.Services.AddRateLimiter(options =>
         {
+            options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            {
+                if (!context.Request.Path.StartsWithSegments("/api/ai-assistant", StringComparison.OrdinalIgnoreCase))
+                    return RateLimitPartition.GetNoLimiter("non-ai-endpoint");
+                var userId = context.User.FindFirst("sub")?.Value ?? "unknown";
+                return RateLimitPartition.GetFixedWindowLimiter($"ai-daily:{userId}", _ => new FixedWindowRateLimiterOptions
+                {
+                    PermitLimit = Math.Clamp(builder.Configuration.GetValue("AiAssistant:RequestsPerDay", 50), 1, 10000),
+                    Window = TimeSpan.FromDays(1), QueueLimit = 0, AutoReplenishment = true
+                });
+            });
             options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
             options.AddPolicy("upload", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 20, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));
             options.AddPolicy("contact", context => RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 5, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));
-            options.AddPolicy("ai-assistant", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? context.Connection.RemoteIpAddress?.ToString() ?? "unknown", _ => new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromHours(1), QueueLimit = 0 }));
+            options.AddPolicy("ai-assistant", context => RateLimitPartition.GetFixedWindowLimiter(context.User.FindFirst("sub")?.Value ?? "unknown", _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Clamp(builder.Configuration.GetValue("AiAssistant:RequestsPerHour", 10), 1, 1000),
+                Window = TimeSpan.FromHours(1), QueueLimit = 0, AutoReplenishment = true
+            }));
             options.OnRejected = async (context, ct) =>
             {
+                var userId = context.HttpContext.User.FindFirst("sub")?.Value ?? "unknown";
+                context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>()
+                    .LogWarning("AI request rate limited for user {UserId} at {TimestampUtc}.", userId, DateTimeOffset.UtcNow);
                 context.HttpContext.Response.StatusCode = 429; context.HttpContext.Response.ContentType = "application/json";
                 await context.HttpContext.Response.WriteAsJsonAsync(new ApiResponse<object>(false, null, new ApiError("rate_limited", "Too many requests."), context.HttpContext.TraceIdentifier), ct);
             };
