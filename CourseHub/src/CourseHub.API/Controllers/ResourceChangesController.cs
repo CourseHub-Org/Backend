@@ -15,11 +15,14 @@ public sealed class ResourceChangesController(AppDbContext db, ResourceChangeQue
 {
     public sealed record ReviewInput(bool Approve, string? Reason);
     public sealed record ChangeItem(int Id, string Kind, string Status, string Title, int SubjectId, string Subject,
-        string Requester, string? FileName, string? ExternalUrl, int? ResourceId, string? RejectionReason, DateTime CreatedAt);
+        string RequesterId, string Requester, string? ReviewedById, string? ReviewedBy,
+        string? FileName, string? ExternalUrl, int? ResourceId, string? RejectionReason, DateTime CreatedAt);
 
-    private static IQueryable<ChangeItem> Project(IQueryable<ResourceChangeRequest> query) =>
+    private IQueryable<ChangeItem> Project(IQueryable<ResourceChangeRequest> query) =>
         query.Select(r => new ChangeItem(r.Id, r.Kind.ToString(), r.Status.ToString(), r.Title, r.SubjectId, r.Subject.Name,
-            r.Requester.FullName, r.FileName, r.ExternalUrl, r.ResourceId, r.RejectionReason, r.CreatedAt));
+            r.RequesterId, r.Requester.FullName, r.ReviewedById,
+            r.ReviewedById == null ? null : db.Users.Where(u => u.Id == r.ReviewedById).Select(u => u.FullName).FirstOrDefault(),
+            r.FileName, r.ExternalUrl, r.ResourceId, r.RejectionReason, r.CreatedAt));
 
     [HttpGet("mine")]
     public async Task<IActionResult> Mine(CancellationToken ct)
@@ -31,11 +34,16 @@ public sealed class ResourceChangesController(AppDbContext db, ResourceChangeQue
     }
 
     [Authorize(Roles = Roles.Admin + "," + Roles.CohortAdmin), HttpGet]
-    public async Task<IActionResult> List([FromQuery] int page = 1, [FromQuery] int pageSize = 25, CancellationToken ct = default)
+    public async Task<IActionResult> List([FromQuery] int page = 1, [FromQuery] int pageSize = 25,
+        [FromQuery] ChangeStatus? status = null, CancellationToken ct = default)
     {
         page = Math.Max(1, page);
         pageSize = Math.Clamp(pageSize, 1, Limits.MaxPageSize);
         var query = (await queue.ReviewableAsync(ct)).AsNoTracking();
+        if (status == ChangeStatus.Pending)
+            query = query.Where(r => r.Status == ChangeStatus.Pending || r.Status == ChangeStatus.Processing);
+        else if (status.HasValue)
+            query = query.Where(r => r.Status == status.Value);
         var total = await query.CountAsync(ct);
         var items = await Project(query.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
             .Skip((page - 1) * pageSize).Take(pageSize)).ToListAsync(ct);
