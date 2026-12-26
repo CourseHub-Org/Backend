@@ -9,7 +9,7 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
     public RegisterRequestValidator(TimeProvider timeProvider)
     {
         RuleFor(x => x.FullName).NotEmpty().Length(3, 150)
-            .Must(BeLettersAndSpacesOnly).WithMessage("The full name may contain letters and spaces only.");
+            .Must(BeNameWithLettersAndDigits).WithMessage("The full name must contain letters, numbers and spaces, and at least one letter.");
         RuleFor(x => x.Email).NotEmpty().EmailAddress().MaximumLength(256)
             .Must(GmailAddress.IsValid)
             .WithMessage("Enter a valid Gmail address, such as name@gmail.com.");
@@ -33,9 +33,10 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
         return Math.Clamp(academicYear - enrollmentYear + 1, 1, 4);
     }
 
-    private static bool BeLettersAndSpacesOnly(string? name) =>
+    private static bool BeNameWithLettersAndDigits(string? name) =>
         !string.IsNullOrWhiteSpace(name) && System.Text.RegularExpressions.Regex.IsMatch(
-            name.Trim(), @"\A\p{L}+(?: \p{L}+)*\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+            name.Trim(), @"\A(?=[\p{L}\p{Nd} ]*\p{L})[\p{L}\p{Nd}]+(?: [\p{L}\p{Nd}]+)*\z",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 }
 
 public sealed class LoginRequestValidator : AbstractValidator<LoginRequest>
