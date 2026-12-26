@@ -90,7 +90,7 @@ paths:
     post:
       tags: [Authentication]
       summary: Start student registration and send an email code
-      description: Public. Creates an unconfirmed Student account and sends a 6-digit verification code. The code expires after 10 minutes; the account cannot sign in until verified.
+      description: Public. Stores temporary registration details without creating a User or Student role, then sends a 6-digit verification code. The code expires after 10 minutes. A User and Student role are created only after the code and password are validated.
       security: []
       requestBody:
         required: true

@@ -85,7 +85,7 @@ public sealed class AdminService(
             return Error.Validation(new Dictionary<string, string[]> { ["studentCode"] = ["Student code must be exactly 8 digits."] });
 
         var student = await work.Users.FindByStudentCodeAsync(code, ct);
-        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
             return Error.NotFound(ErrorCodes.NotFound, "No student was found with this code.");
         if (await users.IsInRoleAsync(student, Roles.CohortAdmin))
             return Error.Conflict("already_cohort_admin", "This student is already a cohort administrator.");
@@ -266,7 +266,7 @@ public sealed class AdminService(
     {
         if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
         var student = await users.FindByIdAsync(studentId);
-        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
         if (currentUser.IsCohortAdmin && (!currentUser.EnrollmentYear.HasValue || student.EnrollmentYear != currentUser.EnrollmentYear))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
@@ -289,7 +289,7 @@ public sealed class AdminService(
     {
         if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
         var student = await users.FindByIdAsync(studentId);
-        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
         if (currentUser.IsCohortAdmin && (!currentUser.EnrollmentYear.HasValue || student.EnrollmentYear != currentUser.EnrollmentYear))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
@@ -304,7 +304,7 @@ public sealed class AdminService(
     {
         if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
         var student = await users.FindByIdAsync(studentId);
-        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
 
         if (isBanned && banIp && string.IsNullOrWhiteSpace(student.LastKnownIpAddress))
@@ -322,7 +322,7 @@ public sealed class AdminService(
     {
         if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
         var student = await users.FindByIdAsync(studentId);
-        if (student is null || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
 
         var resources = await work.Resources.ListByUploaderAsync(student.Id, ct);

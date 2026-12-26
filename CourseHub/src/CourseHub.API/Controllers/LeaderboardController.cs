@@ -15,7 +15,7 @@ public sealed class LeaderboardController(AppDbContext db, ICurrentUser user) : 
     public async Task<IActionResult> List(string scope = "global", CancellationToken ct = default)
     {
         if (scope != "global" && scope != "cohort") return BadRequest();
-        var students = db.Users.AsNoTracking().Where(u => u.IsActive && !u.IsBanned &&
+        var students = db.Users.AsNoTracking().Where(u => u.EmailConfirmed && u.IsActive && !u.IsBanned &&
             db.UserRoles.Any(ur => ur.UserId == u.Id && db.Roles.Any(r => r.Id == ur.RoleId &&
                 (r.Name == Roles.Student || r.Name == Roles.CohortAdmin || r.Name == Roles.Admin))));
         if (scope == "cohort")
