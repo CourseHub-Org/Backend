@@ -24,8 +24,13 @@ public sealed class InactivityEmailReminderService(
 
     private async Task SendRemindersAsync(CancellationToken ct)
     {
-        var inactiveDays = Math.Clamp(configuration.GetValue("EmailNotifications:InactiveAfterDays", 30), 7, 365);
         var now = DateTime.UtcNow;
+        if (now.Month is >= 6 and <= 9)
+        {
+            logger.LogDebug("Inactivity email reminders are paused from June through September");
+            return;
+        }
+        var inactiveDays = Math.Clamp(configuration.GetValue("EmailNotifications:InactiveAfterDays", 30), 7, 365);
         var inactiveBefore = now.AddDays(-inactiveDays);
         var reminderBefore = inactiveBefore;
         using var scope = scopeFactory.CreateScope();
