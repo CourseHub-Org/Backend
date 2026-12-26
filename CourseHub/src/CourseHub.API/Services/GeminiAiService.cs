@@ -102,7 +102,7 @@ public sealed class GeminiAiService(HttpClient httpClient, IConfiguration config
         {
             systemInstruction = new
             {
-                parts = new[] { new { text = SystemInstruction } }
+                parts = new[] { new { text = $"{SystemInstruction} تعليمات الإجراء المحدد من التطبيق: {AiAssistantPromptPolicy.ActionInstruction(actionType)}" } }
             },
             contents = new[] { new { role = "user", parts } },
             generationConfig = new
@@ -321,6 +321,16 @@ internal static class AiAssistantPromptPolicy
         AiActionType.ReviewQuestions => "اعمل أسئلة مراجعة من محتوى الملف.",
         AiActionType.SolveQuestions => "حل الأسئلة الموجودة في الملف.",
         _ => string.Empty
+    };
+
+    internal static string ActionInstruction(AiActionType actionType) => actionType switch
+    {
+        AiActionType.SolveQuestions => "حل كل الأسئلة المطلوبة في الملف بالترتيب وبإجابات كاملة، مع احترام أي عدد محدد للأسئلة.",
+        AiActionType.ReviewQuestions => "أنشئ أسئلة مراجعة من موضوعات الملف، ولا تحلها إلا إذا طلب المستخدم ذلك صراحة.",
+        AiActionType.Summarize => "لخّص محتوى الملف مع الحفاظ على النقاط الأساسية.",
+        AiActionType.Explain => "اشرح موضوعات الملف بوضوح وأمثلة مرتبطة به.",
+        AiActionType.Organize => "نظّم محتوى الملف بعناوين ونقاط واضحة؛ لا تحوّله إلى حل كامل للأسئلة إلا إذا طلب المستخدم الحل صراحة.",
+        _ => "نفّذ طلب المستخدم فقط إذا كان مرتبطًا بمحتوى الملف ومسموحًا بالقواعد أعلاه."
     };
 
     internal static string? GetRefusal(string prompt, AiActionType actionType)
