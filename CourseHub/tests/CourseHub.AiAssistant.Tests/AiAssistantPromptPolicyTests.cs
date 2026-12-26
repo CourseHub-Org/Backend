@@ -45,4 +45,11 @@ public sealed class AiAssistantPromptPolicyTests
     {
         Assert.False(AiAssistantPromptPolicy.IsFullProjectRequest("Create a single small page using HTML and CSS."));
     }
+
+    [Fact]
+    public void MultipleCodeAndDiagramBlocks_AreAllowedWhenTheyAnswerFileQuestions()
+    {
+        var completeExamAnswer = "Form solution ```html\n<form></form>\n``` Sitemap ```text\nHome\n└── Orders\n```";
+        Assert.False(AiAssistantPromptPolicy.ContainsFullProjectOutput(completeExamAnswer));
+    }
 }

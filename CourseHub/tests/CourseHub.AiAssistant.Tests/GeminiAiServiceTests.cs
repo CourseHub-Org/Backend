@@ -76,8 +76,10 @@ public sealed class GeminiAiServiceTests
         Assert.Equal(AiAssistantPromptPolicy.ScopeRefusal, result.Value.Answer);
         using var payload = JsonDocument.Parse(sentPayload!);
         var instruction = payload.RootElement.GetProperty("systemInstruction").GetProperty("parts")[0].GetProperty("text").GetString();
-        Assert.Contains("كل سؤال في قسم منفصل بعنوان ###", instruction);
+        Assert.Contains("اكتب كل سؤال بعنوان ### مستقل", instruction);
+        Assert.Contains("code fence للكود والرسم", instruction);
         Assert.True(payload.RootElement.TryGetProperty("contents", out _));
+        Assert.Equal(8192, payload.RootElement.GetProperty("generationConfig").GetProperty("maxOutputTokens").GetInt32());
     }
 
     [Fact]
