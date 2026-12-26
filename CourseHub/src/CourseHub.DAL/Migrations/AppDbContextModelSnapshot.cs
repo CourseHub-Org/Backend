@@ -352,7 +352,7 @@ namespace CourseHub.DAL.Migrations
 
                     b.ToTable("Resources", null, t =>
                         {
-                            t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam','QuestionBank','SolvedQuestions','Quiz','Assignment','AssignmentSolution','LabSheet')");
+                            t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam','QuestionBank','SolvedQuestions','Quiz','Assignment','AssignmentSolution','LabSheet','Material')");
                         });
                 });
 
