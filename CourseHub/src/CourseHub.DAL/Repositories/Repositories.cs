@@ -111,7 +111,7 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
         var query = Db.Users.AsNoTracking().Include(x => x.Specialization)
             .Where(x => x.EmailConfirmed && Db.UserRoles.Any(role => role.UserId == x.Id && role.RoleId == studentRoleId));
         if (enrollmentYear.HasValue) query = query.Where(x => x.EnrollmentYear == enrollmentYear.Value);
-        return await query.OrderBy(x => x.EnrollmentYear).ThenBy(x => x.FullName).ToListAsync(ct);
+        return await query.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).ToListAsync(ct);
     }
     public async Task<IReadOnlyDictionary<string, int>> GetUploadCountsAsync(IReadOnlyCollection<string> userIds, CancellationToken ct)
     {
