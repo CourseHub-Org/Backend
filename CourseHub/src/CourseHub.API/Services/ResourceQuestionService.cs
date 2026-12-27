@@ -5,9 +5,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CourseHub.Services;
 
-public sealed record ResourceQuestionItem(int Id, string Text, string Author, DateTime CreatedAt, int AnswerCount);
+public sealed record ResourceQuestionItem(int Id, string Text, string AuthorId, string Author, DateTime CreatedAt, int AnswerCount);
 public sealed record ResourceQuestionPage(IReadOnlyList<ResourceQuestionItem> Items, int Page, int TotalPages);
-public sealed record ResourceAnswerItem(int Id, string Text, string Author, DateTime CreatedAt);
+public sealed record ResourceAnswerItem(int Id, string Text, string AuthorId, string Author, DateTime CreatedAt);
 public sealed record ResourceAnswerPage(IReadOnlyList<ResourceAnswerItem> Items, int Page, int TotalPages);
 
 public sealed class ResourceQuestionService(AppDbContext db, NotificationService notifications)
@@ -22,7 +22,7 @@ public sealed class ResourceQuestionService(AppDbContext db, NotificationService
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(q => q.CreatedAt).ThenByDescending(q => q.Id)
             .Skip((page - 1) * size).Take(size)
-            .Select(q => new ResourceQuestionItem(q.Id, q.Text, q.Author.FullName, q.CreatedAt, q.Answers.Count()))
+            .Select(q => new ResourceQuestionItem(q.Id, q.Text, q.AuthorId, q.Author.FullName, q.CreatedAt, q.Answers.Count()))
             .ToListAsync(ct);
         return new ResourceQuestionPage(items, page, Math.Max(1, (int)Math.Ceiling(total / (double)size)));
     }
@@ -50,7 +50,7 @@ public sealed class ResourceQuestionService(AppDbContext db, NotificationService
         var total = await query.CountAsync(ct);
         var items = await query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.Id)
             .Skip((page - 1) * size).Take(size)
-            .Select(a => new ResourceAnswerItem(a.Id, a.Text, a.Author.FullName, a.CreatedAt)).ToListAsync(ct);
+            .Select(a => new ResourceAnswerItem(a.Id, a.Text, a.AuthorId, a.Author.FullName, a.CreatedAt)).ToListAsync(ct);
         return new ResourceAnswerPage(items, page, Math.Max(1, (int)Math.Ceiling(total / (double)size)));
     }
 

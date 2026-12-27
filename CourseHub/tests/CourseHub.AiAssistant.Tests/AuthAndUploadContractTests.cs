@@ -1,7 +1,9 @@
 using System.Reflection;
+using CourseHub.BLL.Abstractions;
 using CourseHub.Controllers;
 using CourseHub.DAL;
 using CourseHub.Domain.Constants;
+using CourseHub.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Xunit;
@@ -64,6 +66,23 @@ public sealed class AuthAndUploadContractTests
 
         Assert.NotNull(action.GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Null(action.GetCustomAttribute<AuthorizeAttribute>());
+    }
+
+    [Fact]
+    public void PublicProfiles_RequireAuthentication()
+    {
+        var action = GetAction<ProfilesController>(nameof(ProfilesController.Get));
+
+        Assert.NotNull(action.GetCustomAttribute<AuthorizeAttribute>());
+        Assert.Null(action.GetCustomAttribute<AllowAnonymousAttribute>());
+    }
+
+    [Fact]
+    public void PublicUserReferences_ExposeAuthorIdsForProfileLinks()
+    {
+        Assert.NotNull(typeof(FeedbackEntry).GetProperty(nameof(FeedbackEntry.AuthorId)));
+        Assert.NotNull(typeof(ResourceQuestionItem).GetProperty(nameof(ResourceQuestionItem.AuthorId)));
+        Assert.NotNull(typeof(ResourceAnswerItem).GetProperty(nameof(ResourceAnswerItem.AuthorId)));
     }
 
     [Fact]

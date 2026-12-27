@@ -19,7 +19,7 @@ public sealed class ResourceFeedbackStore(AppDbContext db) : IResourceFeedbackSt
         var likes = await query.CountAsync(x => x.Liked, ct);
         var average = await query.AverageAsync(x => (double?)x.Stars, ct);
         var entries = await query.OrderByDescending(x => x.UpdatedAt).Take(100)
-            .Select(x => new FeedbackEntry(x.User.FullName, x.Stars, x.Liked, x.Review, x.UpdatedAt, x.UserId == userId))
+            .Select(x => new FeedbackEntry(x.UserId, x.User.FullName, x.Stars, x.Liked, x.Review, x.UpdatedAt, x.UserId == userId))
             .ToListAsync(ct);
         var mine = userId == null ? null : await query.Where(x => x.UserId == userId)
             .Select(x => new FeedbackInput(x.Stars, x.Liked, x.Review)).SingleOrDefaultAsync(ct);
