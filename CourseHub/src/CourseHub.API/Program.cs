@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
@@ -21,6 +22,23 @@ namespace CourseHub;
 
 public sealed class Program
 {
+    internal static string GetRateLimitPolicyName(HttpContext context)
+    {
+        var endpointPolicies = context.GetEndpoint()?.Metadata
+            .GetOrderedMetadata<EnableRateLimitingAttribute>()
+            .Select(attribute => attribute.PolicyName)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray() ?? [];
+        var hasAiDailyLimiter = context.Request.Path.StartsWithSegments("/api/ai-assistant", StringComparison.OrdinalIgnoreCase);
+
+        if (hasAiDailyLimiter && endpointPolicies.Length > 0)
+            return $"global:ai-daily; endpoint:{string.Join(',', endpointPolicies)}";
+        if (hasAiDailyLimiter) return "global:ai-daily";
+        if (endpointPolicies.Length > 0) return string.Join(',', endpointPolicies);
+        return "unknown";
+    }
+
     public static async Task Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
@@ -151,8 +169,10 @@ public sealed class Program
             options.OnRejected = async (context, ct) =>
             {
                 var userId = context.HttpContext.User.FindFirst("sub")?.Value ?? "unknown";
+                var policy = GetRateLimitPolicyName(context.HttpContext);
                 context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>()
-                    .LogWarning("AI request rate limited for user {UserId} at {TimestampUtc}.", userId, DateTimeOffset.UtcNow);
+                    .LogWarning("Request rate limited by {Policy} for user {UserId} at path {Path}.",
+                        policy, userId, context.HttpContext.Request.Path);
                 context.HttpContext.Response.StatusCode = 429; context.HttpContext.Response.ContentType = "application/json";
                 await context.HttpContext.Response.WriteAsJsonAsync(new ApiResponse<object>(false, null, new ApiError("rate_limited", "Too many requests."), context.HttpContext.TraceIdentifier), ct);
             };
