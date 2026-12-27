@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
@@ -21,6 +22,23 @@ namespace CourseHub;
 
 public sealed class Program
 {
+    internal static string GetRateLimitPolicyName(HttpContext context)
+    {
+        var endpointPolicies = context.GetEndpoint()?.Metadata
+            .GetOrderedMetadata<EnableRateLimitingAttribute>()
+            .Select(attribute => attribute.PolicyName)
+            .Where(name => !string.IsNullOrWhiteSpace(name))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray() ?? [];
+        var hasAiDailyLimiter = context.Request.Path.StartsWithSegments("/api/ai-assistant", StringComparison.OrdinalIgnoreCase);
+
+        if (hasAiDailyLimiter && endpointPolicies.Length > 0)
+            return $"global:ai-daily; endpoint:{string.Join(',', endpointPolicies)}";
+        if (hasAiDailyLimiter) return "global:ai-daily";
+        if (endpointPolicies.Length > 0) return string.Join(',', endpointPolicies);
+        return "unknown";
+    }
+
     public static async Task Main(string[] args)
     {
         var builder = WebApplication.CreateBuilder(args);
@@ -40,7 +58,10 @@ public sealed class Program
         catch (Exception ex) { Console.Error.WriteLine($"Storage startup check failed: {ex.GetType().Name}"); }
         builder.Host.UseSerilog((context, services, logger) => logger
             .ReadFrom.Configuration(context.Configuration).ReadFrom.Services(services).Enrich.FromLogContext()
-            .WriteTo.Console().WriteTo.File("logs/log-.txt", rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7, fileSizeLimitBytes: 10 * 1024 * 1024, rollOnFileSizeLimit: true));
+            .MinimumLevel.Is(Serilog.Events.LogEventLevel.Fatal)
+            .WriteTo.Console()
+            // اللوجات المهمة بس، وامسح القديم بعد ٣ أيام.
+            .WriteTo.File("logs/log-.txt", rollingInterval: RollingInterval.Day, retainedFileCountLimit: null, retainedFileTimeLimit: TimeSpan.FromDays(3), fileSizeLimitBytes: 10 * 1024 * 1024, rollOnFileSizeLimit: true));
 
         builder.Services.Configure<SeedAdminOptions>(builder.Configuration.GetSection(SeedAdminOptions.SectionName));
         builder.Services.AddOptions<JwtOptions>().BindConfiguration(JwtOptions.SectionName).ValidateDataAnnotations().ValidateOnStart();
@@ -50,6 +71,14 @@ public sealed class Program
         builder.Services.AddScoped<ICurrentUser, CourseHub.Services.CurrentUser>();
         builder.Services.AddScoped<CourseHub.Services.ResourceChangeQueue>();
         builder.Services.AddScoped<CourseHub.Services.NotificationService>();
+        builder.Services.AddScoped<CourseHub.Services.AuditLogQueryService>();
+        builder.Services.AddScoped<CourseHub.Services.LeaderboardQueryService>();
+        builder.Services.AddScoped<CourseHub.Services.NotificationQueryService>();
+        builder.Services.AddScoped<CourseHub.Services.ResourceQuestionService>();
+        builder.Services.AddScoped<CourseHub.Services.ResourceReportService>();
+        builder.Services.AddScoped<CourseHub.Services.SiteAnalyticsService>();
+        builder.Services.AddSingleton<CourseHub.Services.INotificationEmailQueue, CourseHub.Services.NotificationEmailQueue>();
+        builder.Services.AddHostedService<CourseHub.Services.NotificationEmailWorker>();
         builder.Services.AddHostedService<CourseHub.Services.InactivityEmailReminderService>();
         builder.Services.AddScoped<ITokenService, CourseHub.Services.JwtTokenService>();
         builder.Services.AddScoped<IEmailSender, CourseHub.Services.SmtpEmailSender>();
@@ -149,8 +178,10 @@ public sealed class Program
             options.OnRejected = async (context, ct) =>
             {
                 var userId = context.HttpContext.User.FindFirst("sub")?.Value ?? "unknown";
+                var policy = GetRateLimitPolicyName(context.HttpContext);
                 context.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>()
-                    .LogWarning("AI request rate limited for user {UserId} at {TimestampUtc}.", userId, DateTimeOffset.UtcNow);
+                    .LogWarning("Request rate limited by {Policy} for user {UserId} at path {Path}.",
+                        policy, userId, context.HttpContext.Request.Path);
                 context.HttpContext.Response.StatusCode = 429; context.HttpContext.Response.ContentType = "application/json";
                 await context.HttpContext.Response.WriteAsJsonAsync(new ApiResponse<object>(false, null, new ApiError("rate_limited", "Too many requests."), context.HttpContext.TraceIdentifier), ct);
             };

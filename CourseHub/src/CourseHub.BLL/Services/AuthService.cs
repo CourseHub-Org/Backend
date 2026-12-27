@@ -20,6 +20,7 @@ public sealed class AuthService(
     IEmailSender emailSender,
     IUnitOfWork unitOfWork,
     ITokenService tokens,
+    RefreshTokenProtector refreshTokenProtector,
     IValidator<RegisterRequest> registerValidator,
     IValidator<LoginRequest> loginValidator,
     IOptions<JwtOptions> jwt,
@@ -27,10 +28,10 @@ public sealed class AuthService(
     ILogger<AuthService> logger) : IAuthService
 {
     private const string TokenProvider = "CourseHub";
-    private const string TokenName = "refreshToken";
     private const string RegistrationOtpTokenName = "registrationOtp";
     private const int RegistrationOtpLifetimeSeconds = 600;
     private const int RegistrationOtpMaxAttempts = 5;
+    private static readonly TimeSpan ConcurrentRefreshGracePeriod = TimeSpan.FromSeconds(60);
 
     public async Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, string? ip, CancellationToken ct)
     {
@@ -371,35 +372,49 @@ public sealed class AuthService(
     {
         if (string.IsNullOrWhiteSpace(rawToken)) return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is invalid.");
         var hash = tokens.Hash(rawToken);
-        var user = await unitOfWork.Users.FindByRefreshTokenHashAsync(hash, ct);
-        if (user is null) return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is invalid.");
+        var storedToken = await unitOfWork.Users.FindRefreshTokenByHashAsync(hash, ct);
+        if (storedToken is null) return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is invalid.");
+        var user = storedToken.User;
         if (!user.IsActive || user.IsBanned)
         {
-            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
+            await unitOfWork.Users.RemoveRefreshTokenAsync(user.Id, ct);
             return Error.Unauthorized(ErrorCodes.AccountDisabled, "This account is disabled.");
         }
-        var stored = await users.GetAuthenticationTokenAsync(user, TokenProvider, TokenName);
-        var parts = stored?.Split('|');
-        if (parts is null || parts.Length < 2) return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is invalid.");
-        if (!FixedTimeEquals(parts[0], hash))
+        if (!FixedTimeEquals(storedToken.TokenHash, hash))
         {
+            if (TryRecoverConcurrentRefresh(storedToken, hash, out var currentRawToken))
+                return await CreateRefreshedSessionAsync(user, currentRawToken, new DateTime(storedToken.ExpiresAtTicks, DateTimeKind.Utc), ct);
+
             // A previous token was replayed; invalidate the currently stored token.
-            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
+            await unitOfWork.Users.RemoveRefreshTokenAsync(user.Id, ct);
             return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token reuse was detected.");
         }
-        if (!long.TryParse(parts[1], out var expiryTicks) || new DateTime(expiryTicks, DateTimeKind.Utc) <= timeProvider.GetUtcNow())
+        if (new DateTime(storedToken.ExpiresAtTicks, DateTimeKind.Utc) <= timeProvider.GetUtcNow())
         {
-            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
+            await unitOfWork.Users.RemoveRefreshTokenAsync(user.Id, ct);
             return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is expired.");
         }
         var pair = tokens.CreateRefreshToken();
-        var refreshExpiry = timeProvider.GetUtcNow().AddDays(jwt.Value.RefreshTokenDays).UtcDateTime;
-        await StoreRefreshAsync(user, pair.Hash, refreshExpiry, parts[0]);
-        var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
-        var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
-        var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
-        var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
-        return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, uploadCount);
+        var now = timeProvider.GetUtcNow();
+        var refreshExpiry = now.AddDays(jwt.Value.RefreshTokenDays).UtcDateTime;
+        var replacement = new RefreshToken
+        {
+            UserId = user.Id,
+            TokenHash = pair.Hash,
+            PreviousTokenHash = storedToken.TokenHash,
+            PreviousTokenGraceExpiresAtTicks = now.Add(ConcurrentRefreshGracePeriod).UtcDateTime.Ticks,
+            ExpiresAtTicks = refreshExpiry.Ticks,
+            ProtectedCurrentToken = refreshTokenProtector.Protect(pair.Raw)
+        };
+        if (!await unitOfWork.Users.TryRotateRefreshTokenAsync(user.Id, storedToken.TokenHash, replacement, ct))
+        {
+            var concurrentToken = await unitOfWork.Users.FindRefreshTokenByHashAsync(hash, ct);
+            if (concurrentToken is not null && TryRecoverConcurrentRefresh(concurrentToken, hash, out var concurrentRawToken))
+                return await CreateRefreshedSessionAsync(user, concurrentRawToken,
+                    new DateTime(concurrentToken.ExpiresAtTicks, DateTimeKind.Utc), ct);
+            return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is invalid.");
+        }
+        return await CreateRefreshedSessionAsync(user, pair.Raw, refreshExpiry, ct);
     }
 
     public async Task<Result> LogoutAsync(string userId, CancellationToken ct)
@@ -407,7 +422,7 @@ public sealed class AuthService(
         var user = await users.FindByIdAsync(userId);
         if (user is not null)
         {
-            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
+            await unitOfWork.Users.RemoveRefreshTokenAsync(userId, ct);
             await users.UpdateSecurityStampAsync(user);
         }
         return Result.Success();
@@ -422,7 +437,7 @@ public sealed class AuthService(
             ? await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword)
             : await users.AddPasswordAsync(user, request.NewPassword);
         if (!changed.Succeeded) return Error.Validation(IdentityDetails(changed));
-        await users.RemoveAuthenticationTokenAsync(user, TokenProvider, TokenName);
+        await unitOfWork.Users.RemoveRefreshTokenAsync(userId, ct);
         await users.UpdateSecurityStampAsync(user);
         return Result.Success();
     }
@@ -437,12 +452,35 @@ public sealed class AuthService(
         return ToDto(user, role, user.Specialization, timeProvider.GetUtcNow(), uploadCount, isGoogleAccount);
     }
 
-    private async Task StoreRefreshAsync(ApplicationUser user, string hash, DateTime expiresAtUtc, string? previousHash = null)
+    private bool TryRecoverConcurrentRefresh(RefreshToken storedToken, string hash, out string currentRawToken)
     {
-        // Uses ASP.NET Identity's UserTokens table. No custom refresh-token table is created.
-        var data = $"{hash}|{expiresAtUtc.Ticks}|{previousHash}|";
-        var result = await users.SetAuthenticationTokenAsync(user, TokenProvider, TokenName, data);
-        if (!result.Succeeded) throw new InvalidOperationException("Identity could not persist the refresh token.");
+        currentRawToken = string.Empty;
+        if (storedToken.PreviousTokenGraceExpiresAtTicks is not long graceExpiryTicks
+            || graceExpiryTicks <= timeProvider.GetUtcNow().UtcDateTime.Ticks
+            || storedToken.ExpiresAtTicks <= timeProvider.GetUtcNow().UtcDateTime.Ticks
+            || !FixedTimeEquals(storedToken.PreviousTokenHash ?? string.Empty, hash)
+            || string.IsNullOrWhiteSpace(storedToken.ProtectedCurrentToken)) return false;
+        return refreshTokenProtector.TryUnprotect(storedToken.ProtectedCurrentToken, out currentRawToken);
+    }
+
+    private async Task<AuthSession> CreateRefreshedSessionAsync(ApplicationUser user, string refreshToken, DateTime refreshExpiry, CancellationToken ct)
+    {
+        var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
+        var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
+        var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
+        var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
+        return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, refreshToken, refreshExpiry, uploadCount);
+    }
+
+    private Task StoreRefreshAsync(ApplicationUser user, string rawToken, string hash, DateTime expiresAtUtc, CancellationToken ct)
+    {
+        return unitOfWork.Users.StoreRefreshTokenAsync(new RefreshToken
+        {
+            UserId = user.Id,
+            TokenHash = hash,
+            ExpiresAtTicks = expiresAtUtc.Ticks,
+            ProtectedCurrentToken = refreshTokenProtector.Protect(rawToken)
+        }, ct);
     }
 
     private async Task<AuthSession> SessionAsync(ApplicationUser user, string role, Specialization? specialization, string access, DateTime accessExpiry, string refresh, DateTime refreshExpiry, int uploadCount)
@@ -461,7 +499,7 @@ public sealed class AuthService(
         var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
         var pair = tokens.CreateRefreshToken();
         var refreshExpiry = timeProvider.GetUtcNow().AddDays(jwt.Value.RefreshTokenDays).UtcDateTime;
-        await StoreRefreshAsync(user, pair.Hash, refreshExpiry);
+        await StoreRefreshAsync(user, pair.Raw, pair.Hash, refreshExpiry, ct);
         var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
         var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
         var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);

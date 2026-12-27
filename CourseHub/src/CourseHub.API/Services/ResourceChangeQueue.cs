@@ -9,6 +9,11 @@ using Microsoft.EntityFrameworkCore;
 namespace CourseHub.Services;
 
 public sealed record ChangeReceipt(int RequestId, string Status, int? ResourceId = null);
+public sealed record ChangeItem(int Id, string Kind, string Status, string Title, int SubjectId, string Subject,
+    string RequesterId, string Requester, string? ReviewedById, string? ReviewedBy,
+    string? FileName, string? ExternalUrl, int? ResourceId, string? RejectionReason, DateTime CreatedAt);
+public sealed record ChangePage(IReadOnlyList<ChangeItem> Items, int Page, int PageSize, int TotalCount, int TotalPages);
+public sealed record StagedChangeFile(string Path, string? ContentType, string? FileName);
 
 public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, ICurrentUser user,
     IResourceService resources, NotificationService notifications, ILogger<ResourceChangeQueue> logger)
@@ -16,7 +21,7 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
     private static readonly HashSet<string> Extensions = new(StringComparer.OrdinalIgnoreCase)
         { ".pdf", ".html", ".htm", ".jpg", ".jpeg", ".png", ".webp" };
 
-    public async Task<IQueryable<ResourceChangeRequest>> ReviewableAsync(CancellationToken ct)
+    private async Task<IQueryable<ResourceChangeRequest>> ReviewableAsync(CancellationToken ct)
     {
         var query = db.ResourceChangeRequests.AsQueryable();
         if (user.IsAdmin) return query;
@@ -26,6 +31,35 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
         if (!specialization.HasValue) return query.Where(r => false);
         return query.Where(r => r.Subject.SubjectSpecializations.Any(s => s.Level == level && s.SpecializationId == specialization.Value));
     }
+
+    public async Task<IReadOnlyList<ChangeItem>> ListMineAsync(string userId, CancellationToken ct) =>
+        await Project(db.ResourceChangeRequests.AsNoTracking().Where(r => r.RequesterId == userId)
+            .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)).ToListAsync(ct);
+
+    public async Task<ChangePage> ListReviewableAsync(int page, int pageSize, ChangeStatus? status, CancellationToken ct)
+    {
+        var query = (await ReviewableAsync(ct)).AsNoTracking();
+        if (status == ChangeStatus.Pending)
+            query = query.Where(r => r.Status == ChangeStatus.Pending || r.Status == ChangeStatus.Processing);
+        else if (status.HasValue)
+            query = query.Where(r => r.Status == status.Value);
+        var total = await query.CountAsync(ct);
+        var items = await Project(query.OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.Id)
+            .Skip((page - 1) * pageSize).Take(pageSize)).ToListAsync(ct);
+        return new ChangePage(items, page, pageSize, total, Math.Max(1, (int)Math.Ceiling(total / (double)pageSize)));
+    }
+
+    public async Task<StagedChangeFile?> GetReviewableFileAsync(int id, CancellationToken ct)
+    {
+        var row = await (await ReviewableAsync(ct)).AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
+        return row?.StoredPath is null ? null : new StagedChangeFile(row.StoredPath, row.ContentType, row.FileName);
+    }
+
+    private IQueryable<ChangeItem> Project(IQueryable<ResourceChangeRequest> query) =>
+        query.Select(r => new ChangeItem(r.Id, r.Kind.ToString(), r.Status.ToString(), r.Title, r.SubjectId, r.Subject.Name,
+            r.RequesterId, r.Requester.FullName, r.ReviewedById,
+            r.ReviewedById == null ? null : db.Users.Where(u => u.Id == r.ReviewedById).Select(u => u.FullName).FirstOrDefault(),
+            r.FileName, r.ExternalUrl, r.ResourceId, r.RejectionReason, r.CreatedAt));
 
     private async Task<bool> CanReviewSubjectAsync(int subjectId, CancellationToken ct)
     {

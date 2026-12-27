@@ -1,19 +1,33 @@
 using CourseHub.BLL.Abstractions;
 using CourseHub.Common;
-using CourseHub.DAL;
-using CourseHub.Domain.Constants;
-using CourseHub.Domain.Entities;
+using CourseHub.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
 
 namespace CourseHub.Controllers;
 
 [Authorize, Route("api/notifications")]
-public sealed class NotificationsController(AppDbContext db, ICurrentUser user) : ApiControllerBase
+public sealed class NotificationsController(NotificationQueryService notifications, NotificationService broadcaster, ICurrentUser user) : ApiControllerBase
 {
-    public sealed record NotificationItem(int Id, NotificationKind Kind, string Title, string Message,
-        string? Link, DateTime CreatedAtUtc, DateTime? ReadAtUtc, string? ActorId, string? ActorName);
+    public sealed record ReleaseNotificationRequest(string Audience, string Title, string Message, string? Link);
+
+    [HttpPost("release"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> BroadcastRelease([FromBody] ReleaseNotificationRequest request, CancellationToken ct)
+    {
+        var audience = request.Audience?.Trim().ToLowerInvariant();
+        if (audience is not ("students" or "admins"))
+            return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_audience", "Audience must be students or admins."), HttpContext.TraceIdentifier));
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 150 ||
+            string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > 500)
+            return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_release_notification", "Title and message are required and must fit their length limits."), HttpContext.TraceIdentifier));
+        if (!string.IsNullOrWhiteSpace(request.Link) &&
+            (!request.Link.StartsWith('#') && !request.Link.StartsWith('/') || request.Link.StartsWith("//", StringComparison.Ordinal)))
+            return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_notification_link", "Link must be an in-app path."), HttpContext.TraceIdentifier));
+
+        var link = string.IsNullOrWhiteSpace(request.Link) ? null : request.Link.Trim();
+        var count = await broadcaster.BroadcastReleaseAsync(audience == "admins", request.Title.Trim(), request.Message.Trim(), link, ct);
+        return Envelope(new { recipientCount = count, sender = "CourseHub" }, StatusCodes.Status201Created);
+    }
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] int page = 1, [FromQuery] int pageSize = 30, CancellationToken ct = default)
@@ -21,24 +35,14 @@ public sealed class NotificationsController(AppDbContext db, ICurrentUser user) 
         if (string.IsNullOrWhiteSpace(user.UserId)) return Unauthorized();
         page = Math.Max(page, 1);
         pageSize = Math.Clamp(pageSize, 1, 50);
-        var query = db.Notifications.AsNoTracking().Where(n => n.RecipientId == user.UserId);
-        var total = await query.CountAsync(ct);
-        var unreadCount = await query.CountAsync(n => n.ReadAtUtc == null, ct);
-        var items = await query.OrderByDescending(n => n.CreatedAtUtc).ThenByDescending(n => n.Id)
-            .Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(n => new NotificationItem(n.Id, n.Kind, n.Title, n.Message, n.Link, n.CreatedAtUtc, n.ReadAtUtc, n.ActorId, n.Actor == null ? null : n.Actor.FullName))
-            .ToListAsync(ct);
-        return Envelope(new { items, unreadCount, totalCount = total, page, pageSize, totalPages = Math.Max(1, (int)Math.Ceiling(total / (double)pageSize)) });
+        return Envelope(await notifications.ListAsync(user.UserId, page, pageSize, ct));
     }
 
     [HttpPost("{id:int}/read")]
     public async Task<IActionResult> MarkRead(int id, CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(user.UserId)) return Unauthorized();
-        var notification = await db.Notifications.SingleOrDefaultAsync(n => n.Id == id && n.RecipientId == user.UserId, ct);
-        if (notification == null) return NotFound();
-        notification.ReadAtUtc ??= DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+        if (!await notifications.MarkReadAsync(id, user.UserId, ct)) return NotFound();
         return Envelope(new { read = true });
     }
 
@@ -46,8 +50,7 @@ public sealed class NotificationsController(AppDbContext db, ICurrentUser user) 
     public async Task<IActionResult> MarkAllRead(CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(user.UserId)) return Unauthorized();
-        await db.Notifications.Where(n => n.RecipientId == user.UserId && n.ReadAtUtc == null)
-            .ExecuteUpdateAsync(update => update.SetProperty(n => n.ReadAtUtc, DateTime.UtcNow), ct);
+        await notifications.MarkAllReadAsync(user.UserId, ct);
         return Envelope(new { read = true });
     }
 }

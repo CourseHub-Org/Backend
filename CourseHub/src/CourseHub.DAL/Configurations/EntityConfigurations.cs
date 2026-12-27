@@ -4,6 +4,34 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CourseHub.DAL.Configurations;
 
+public sealed class UserUploadQuotaConfiguration : IEntityTypeConfiguration<UserUploadQuota>
+{
+    public void Configure(EntityTypeBuilder<UserUploadQuota> b)
+    {
+        b.ToTable("UserUploadQuotas", table =>
+            table.HasCheckConstraint("CK_UserUploadQuotas_UsedBytes_NonNegative", "[UsedBytes] >= 0"));
+        b.HasKey(x => x.UserId);
+        b.Property(x => x.UserId).HasMaxLength(450);
+        b.HasOne(x => x.User).WithOne().HasForeignKey<UserUploadQuota>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
+public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
+{
+    public void Configure(EntityTypeBuilder<RefreshToken> b)
+    {
+        b.ToTable("RefreshTokens");
+        b.HasKey(x => x.UserId);
+        b.Property(x => x.UserId).HasMaxLength(450);
+        b.Property(x => x.TokenHash).HasColumnType("char(64)").IsRequired();
+        b.Property(x => x.PreviousTokenHash).HasColumnType("char(64)");
+        b.Property(x => x.ProtectedCurrentToken).HasMaxLength(512).IsUnicode(false);
+        b.HasIndex(x => x.TokenHash).IsUnique();
+        b.HasIndex(x => x.PreviousTokenHash).IsUnique().HasFilter("[PreviousTokenHash] IS NOT NULL");
+        b.HasOne(x => x.User).WithOne().HasForeignKey<RefreshToken>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class NotificationConfiguration : IEntityTypeConfiguration<Notification>
 {
     public void Configure(EntityTypeBuilder<Notification> b)

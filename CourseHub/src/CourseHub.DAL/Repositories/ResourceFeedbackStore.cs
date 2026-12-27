@@ -19,12 +19,21 @@ public sealed class ResourceFeedbackStore(AppDbContext db) : IResourceFeedbackSt
         var likes = await query.CountAsync(x => x.Liked, ct);
         var average = await query.AverageAsync(x => (double?)x.Stars, ct);
         var entries = await query.OrderByDescending(x => x.UpdatedAt).Take(100)
-            .Select(x => new FeedbackEntry(x.User.FullName, x.Stars, x.Liked, x.Review, x.UpdatedAt, x.UserId == userId))
+            .Select(x => new FeedbackEntry(x.UserId, x.User.FullName, x.Stars, x.Liked, x.Review, x.UpdatedAt, x.UserId == userId))
             .ToListAsync(ct);
         var mine = userId == null ? null : await query.Where(x => x.UserId == userId)
             .Select(x => new FeedbackInput(x.Stars, x.Liked, x.Review)).SingleOrDefaultAsync(ct);
         var isOwner = userId != null && await IsOwnerAsync(resourceId, userId, ct);
         return new FeedbackOverview(average, count, likes, entries, mine, isOwner);
+    }
+
+    public async Task<FeedbackSaveContext> GetSaveContextAsync(int resourceId, string userId, CancellationToken ct)
+    {
+        var target = await db.Resources.AsNoTracking().Where(r => r.Id == resourceId)
+            .Select(r => new { r.UploadedById, r.Title }).SingleAsync(ct);
+        var previous = await db.ResourceFeedback.AsNoTracking().Where(f => f.ResourceId == resourceId && f.UserId == userId)
+            .Select(f => new FeedbackInput(f.Stars, f.Liked, f.Review)).SingleOrDefaultAsync(ct);
+        return new FeedbackSaveContext(target.UploadedById, target.Title, previous);
     }
 
     public async Task SaveAsync(int resourceId, string userId, FeedbackInput input, CancellationToken ct)
