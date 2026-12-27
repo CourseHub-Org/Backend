@@ -123,12 +123,29 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
     public Task<int> CountUploadedResourcesAsync(string userId, CancellationToken ct) =>
         Db.Resources.CountAsync(x => x.UploadedById == userId, ct);
     public Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct) => Db.Users.AsNoTracking().Include(x => x.Specialization).FirstOrDefaultAsync(x => x.Id == userId, ct);
-    public Task<ApplicationUser?> FindByRefreshTokenHashAsync(string hash, CancellationToken ct) =>
-        (from token in Db.Set<Microsoft.AspNetCore.Identity.IdentityUserToken<string>>().AsNoTracking()
-         join user in Db.Users on token.UserId equals user.Id
-         where token.LoginProvider == "CourseHub" && token.Name == "refreshToken" && token.Value != null &&
-               (token.Value.StartsWith(hash + "|") || token.Value.Contains("|" + hash + "|"))
-         select user).FirstOrDefaultAsync(ct);
+    public Task<RefreshToken?> FindRefreshTokenByHashAsync(string hash, CancellationToken ct) =>
+        Db.RefreshTokens.AsNoTracking().Include(token => token.User)
+            .FirstOrDefaultAsync(token => token.TokenHash == hash || token.PreviousTokenHash == hash, ct);
+    public async Task StoreRefreshTokenAsync(RefreshToken refreshToken, CancellationToken ct)
+    {
+        var current = await Db.RefreshTokens.FindAsync([refreshToken.UserId], ct);
+        if (current is null)
+            await Db.RefreshTokens.AddAsync(refreshToken, ct);
+        else
+        {
+            current.TokenHash = refreshToken.TokenHash;
+            current.PreviousTokenHash = refreshToken.PreviousTokenHash;
+            current.ExpiresAtTicks = refreshToken.ExpiresAtTicks;
+        }
+        await Db.SaveChangesAsync(ct);
+    }
+    public async Task RemoveRefreshTokenAsync(string userId, CancellationToken ct)
+    {
+        var refreshToken = await Db.RefreshTokens.FindAsync([userId], ct);
+        if (refreshToken is null) return;
+        Db.RefreshTokens.Remove(refreshToken);
+        await Db.SaveChangesAsync(ct);
+    }
     public Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct) =>
         Db.Users.AsNoTracking().AnyAsync(x => x.IsIpBanned && x.LastKnownIpAddress == ipAddress, ct);
     public Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct) =>

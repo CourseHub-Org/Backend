@@ -23,6 +23,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<PendingRegistration> PendingRegistrations => Set<PendingRegistration>();
     public DbSet<SiteVisitor> SiteVisitors => Set<SiteVisitor>();
     public DbSet<SiteVisitorDay> SiteVisitorDays => Set<SiteVisitorDay>();
+    public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

@@ -303,6 +303,34 @@ namespace CourseHub.DAL.Migrations
                     b.ToTable("PendingRegistrations", (string)null);
                 });
 
+            modelBuilder.Entity("CourseHub.Domain.Entities.RefreshToken", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<long>("ExpiresAtTicks")
+                        .HasColumnType("bigint");
+
+                    b.Property<string>("PreviousTokenHash")
+                        .HasColumnType("char(64)");
+
+                    b.Property<string>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("char(64)");
+
+                    b.HasKey("UserId");
+
+                    b.HasIndex("PreviousTokenHash")
+                        .IsUnique()
+                        .HasFilter("[PreviousTokenHash] IS NOT NULL");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique();
+
+                    b.ToTable("RefreshTokens", (string)null);
+                });
+
             modelBuilder.Entity("CourseHub.Domain.Entities.Resource", b =>
                 {
                     b.Property<int>("Id")
@@ -953,6 +981,17 @@ namespace CourseHub.DAL.Migrations
                     b.Navigation("Actor");
 
                     b.Navigation("Recipient");
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.RefreshToken", b =>
+                {
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("CourseHub.Domain.Entities.RefreshToken", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.Resource", b =>
