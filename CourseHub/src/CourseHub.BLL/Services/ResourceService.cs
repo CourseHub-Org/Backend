@@ -43,14 +43,9 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     {
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
         if (currentUser.Role != Roles.Student && currentUser.Role != Roles.Admin && !currentUser.IsCohortAdmin) return Error.Forbidden();
-        var errors = new Dictionary<string, string[]>();
-        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > Limits.MaxResourceTitleLength) errors["title"] = ["العنوان مطلوب ولازم ميعديش 50 حرف."];
-        if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
-        if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
-        if (request.AcademicYear is short year && !IsValidAcademicYear(year)) errors["academicYear"] = ["Academic year is invalid."];
-        if (!Uri.TryCreate(request.Url?.Trim(), UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps
-            || !string.Equals(url.Host, "drive.google.com", StringComparison.OrdinalIgnoreCase) || !url.IsDefaultPort
-            || !string.IsNullOrEmpty(url.UserInfo) || url.AbsolutePath == "/" || url.AbsoluteUri.Length > 2048)
+        var errors = ValidateMetadata(request.Title, request.Description, request.Category, request.AcademicYear,
+            "Academic year is invalid.");
+        if (!TryGetDriveUri(request.Url, out var url))
             errors["url"] = ["Enter a Google Drive link from drive.google.com."];
         if (errors.Count > 0) return Error.Validation(errors);
         var subject = await work.Subjects.GetByIdAsync(request.SubjectId, ct);
@@ -116,15 +111,12 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
 
     private async Task<Result<ResourceDto>> UploadCoreAsync(ResourceUpload request, string? authorId, string? approvedById, CancellationToken ct)
     {
-        var errors = new Dictionary<string, string[]>();
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
         if (!string.Equals(currentUser.Role, Roles.Student, StringComparison.Ordinal)
             && !string.Equals(currentUser.Role, Roles.Admin, StringComparison.Ordinal)
             && !currentUser.IsCohortAdmin) return Error.Forbidden();
-        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > Limits.MaxResourceTitleLength) errors["title"] = ["العنوان مطلوب ولازم ميعديش 50 حرف."];
-        if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
-        if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
-        if (request.AcademicYear is short uploadYear && !IsValidAcademicYear(uploadYear)) errors["academicYear"] = ["Enter a four-digit academic year between 2000 and next year."];
+        var errors = ValidateMetadata(request.Title, request.Description, request.Category, request.AcademicYear,
+            "Enter a four-digit academic year between 2000 and next year.");
         if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF, HTML, or image file is required.", ErrorType.Validation);
         if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
         var currentUploadBytes = await work.Resources.SumFileSizesByUploaderAsync(authorId!, ct);
@@ -205,11 +197,8 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     public async Task<Result<ResourceDto>> UpdateMetadataAsync(int id, ResourceMetadataUpdate request, CancellationToken ct)
     {
         if (!currentUser.IsAuthenticated) return Error.Unauthorized();
-        var errors = new Dictionary<string, string[]>();
-        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > Limits.MaxResourceTitleLength) errors["title"] = ["العنوان مطلوب ولازم ميعديش 50 حرف."];
-        if (request.Description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
-        if (!Enum.IsDefined(request.Category)) errors["category"] = ["Category is invalid."];
-        if (request.AcademicYear is short updateYear && !IsValidAcademicYear(updateYear)) errors["academicYear"] = ["Enter a four-digit academic year between 2000 and next year."];
+        var errors = ValidateMetadata(request.Title, request.Description, request.Category, request.AcademicYear,
+            "Enter a four-digit academic year between 2000 and next year.");
         if (errors.Count > 0) return Error.Validation(errors);
         var resource = await work.Resources.GetTrackedAsync(id, ct);
         if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
@@ -228,11 +217,9 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (request.ExternalUrl is not null)
         {
             if (resource.ExternalUrl is null) return Error.Validation(new Dictionary<string, string[]> { ["externalUrl"] = ["Only Google Drive resources have a link."] });
-            if (!Uri.TryCreate(request.ExternalUrl.Trim(), UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps
-                || !string.Equals(url.Host, "drive.google.com", StringComparison.OrdinalIgnoreCase) || !url.IsDefaultPort
-                || !string.IsNullOrEmpty(url.UserInfo) || url.AbsolutePath == "/" || url.AbsoluteUri.Length > 2048)
+            if (!TryGetDriveUri(request.ExternalUrl, out var url))
                 return Error.Validation(new Dictionary<string, string[]> { ["externalUrl"] = ["Enter a Google Drive link from drive.google.com."] });
-            resource.ExternalUrl = url.AbsoluteUri;
+            resource.ExternalUrl = url!.AbsoluteUri;
             contentHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("drive:" + url.AbsoluteUri))).ToLowerInvariant();
         }
         if (await work.Resources.HashExistsAsync(request.SubjectId, contentHash, ct, id))
@@ -288,6 +275,30 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     }
 
     private static Error DuplicateTitle() => Error.Conflict(ErrorCodes.DuplicateResourceTitle, "A resource with this title already exists in this subject.");
+
+    private Dictionary<string, string[]> ValidateMetadata(string title, string? description, ResourceCategory category,
+        short? academicYear, string academicYearError)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > Limits.MaxResourceTitleLength)
+            errors["title"] = ["العنوان مطلوب ولازم ميعديش 50 حرف."];
+        if (description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
+        if (!Enum.IsDefined(category)) errors["category"] = ["Category is invalid."];
+        if (academicYear is short year && !IsValidAcademicYear(year)) errors["academicYear"] = [academicYearError];
+        return errors;
+    }
+
+    private static bool TryGetDriveUri(string? value, out Uri? url)
+    {
+        if (!Uri.TryCreate(value?.Trim(), UriKind.Absolute, out url) || url is null || url.Scheme != Uri.UriSchemeHttps
+            || !string.Equals(url.Host, "drive.google.com", StringComparison.OrdinalIgnoreCase) || !url.IsDefaultPort
+            || !string.IsNullOrEmpty(url.UserInfo) || url.AbsolutePath == "/" || url.AbsoluteUri.Length > 2048)
+        {
+            url = null;
+            return false;
+        }
+        return true;
+    }
 
     private static Error QuotaExceeded() =>
         new(ErrorCodes.FileTooLarge, "Your account upload quota is 50 MiB. Delete an uploaded file to free space.", ErrorType.PayloadTooLarge);
