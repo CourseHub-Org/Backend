@@ -24,6 +24,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<SiteVisitor> SiteVisitors => Set<SiteVisitor>();
     public DbSet<SiteVisitorDay> SiteVisitorDays => Set<SiteVisitorDay>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
+    public DbSet<UserUploadQuota> UserUploadQuotas => Set<UserUploadQuota>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {

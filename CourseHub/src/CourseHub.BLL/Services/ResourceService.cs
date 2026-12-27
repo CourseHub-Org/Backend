@@ -129,7 +129,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
         var currentUploadBytes = await work.Resources.SumFileSizesByUploaderAsync(authorId!, ct);
         if (currentUploadBytes + request.Length > Limits.MaxUserUploadBytes)
-            return new Error(ErrorCodes.FileTooLarge, "Your account upload quota is 50 MiB. Delete an uploaded file to free space.", ErrorType.PayloadTooLarge);
+            return QuotaExceeded();
         var extension = Path.GetExtension(request.FileName);
         var isPdf = string.Equals(extension, ".pdf", StringComparison.OrdinalIgnoreCase);
         var isHtml = string.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase)
@@ -155,7 +155,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         var bytes = buffer.ToArray();
         if (bytes.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
         if (currentUploadBytes + bytes.LongLength > Limits.MaxUserUploadBytes)
-            return new Error(ErrorCodes.FileTooLarge, "Your account upload quota is 50 MiB. Delete an uploaded file to free space.", ErrorType.PayloadTooLarge);
+            return QuotaExceeded();
         if (isPdf && (bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)))
             return new Error(ErrorCodes.InvalidPdfSignature, "The file does not have a valid PDF signature.", ErrorType.UnsupportedMediaType);
         if (isImage && !HasValidImageSignature(bytes, imageType.ContentType))
@@ -180,6 +180,11 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         {
             await work.Resources.AddAsync(resource, ct);
             await work.SaveChangesAsync(ct);
+        }
+        catch (UploadQuotaExceededException)
+        {
+            await storage.DeleteAsync(relative, ct);
+            return QuotaExceeded();
         }
         catch (UniqueConstraintViolationException ex)
         {
@@ -283,6 +288,9 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     }
 
     private static Error DuplicateTitle() => Error.Conflict(ErrorCodes.DuplicateResourceTitle, "A resource with this title already exists in this subject.");
+
+    private static Error QuotaExceeded() =>
+        new(ErrorCodes.FileTooLarge, "Your account upload quota is 50 MiB. Delete an uploaded file to free space.", ErrorType.PayloadTooLarge);
 
     private static string SanitizeFileName(string fileName)
     {

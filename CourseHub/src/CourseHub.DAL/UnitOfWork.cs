@@ -27,6 +27,10 @@ public sealed class UnitOfWork(AppDbContext db, SpecializationRepository special
             if (sql.Message.Contains("IX_Resources_SubjectId_NormalizedTitle", StringComparison.OrdinalIgnoreCase)) index = "IX_Resources_SubjectId_NormalizedTitle";
             throw new UniqueConstraintViolationException(index);
         }
+        catch (DbUpdateException ex) when (FindSqlException(ex) is { Number: 51001 })
+        {
+            throw new UploadQuotaExceededException();
+        }
     }
 
     private static SqlException? FindSqlException(Exception ex)

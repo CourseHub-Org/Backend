@@ -830,6 +830,23 @@ namespace CourseHub.DAL.Migrations
                         });
                 });
 
+            modelBuilder.Entity("CourseHub.Domain.Entities.UserUploadQuota", b =>
+                {
+                    b.Property<string>("UserId")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<long>("UsedBytes")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("UserId");
+
+                    b.ToTable("UserUploadQuotas", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_UserUploadQuotas_UsedBytes_NonNegative", "[UsedBytes] >= 0");
+                        });
+                });
+
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRole", b =>
                 {
                     b.Property<string>("Id")
@@ -1147,6 +1164,17 @@ namespace CourseHub.DAL.Migrations
                     b.Navigation("Specialization");
 
                     b.Navigation("Subject");
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.UserUploadQuota", b =>
+                {
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "User")
+                        .WithOne()
+                        .HasForeignKey("CourseHub.Domain.Entities.UserUploadQuota", "UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("Microsoft.AspNetCore.Identity.IdentityRoleClaim<string>", b =>

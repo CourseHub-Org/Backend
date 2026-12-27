@@ -4,6 +4,18 @@ using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
 namespace CourseHub.DAL.Configurations;
 
+public sealed class UserUploadQuotaConfiguration : IEntityTypeConfiguration<UserUploadQuota>
+{
+    public void Configure(EntityTypeBuilder<UserUploadQuota> b)
+    {
+        b.ToTable("UserUploadQuotas", table =>
+            table.HasCheckConstraint("CK_UserUploadQuotas_UsedBytes_NonNegative", "[UsedBytes] >= 0"));
+        b.HasKey(x => x.UserId);
+        b.Property(x => x.UserId).HasMaxLength(450);
+        b.HasOne(x => x.User).WithOne().HasForeignKey<UserUploadQuota>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+    }
+}
+
 public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<RefreshToken>
 {
     public void Configure(EntityTypeBuilder<RefreshToken> b)
