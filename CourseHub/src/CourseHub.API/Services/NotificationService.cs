@@ -7,6 +7,32 @@ namespace CourseHub.Services;
 
 public sealed class NotificationService(AppDbContext db, INotificationEmailQueue emailQueue, ILogger<NotificationService> logger)
 {
+    public async Task<int> BroadcastReleaseAsync(bool admins, string title, string message, string? link, CancellationToken ct)
+    {
+        var recipientRoles = admins
+            ? new[] { CourseHub.Domain.Constants.Roles.Admin, CourseHub.Domain.Constants.Roles.CohortAdmin }
+            : new[] { CourseHub.Domain.Constants.Roles.Student };
+        var recipients = await (from user in db.Users.AsNoTracking()
+            join userRole in db.UserRoles on user.Id equals userRole.UserId
+            join role in db.Roles on userRole.RoleId equals role.Id
+            where recipientRoles.Contains(role.Name!) && user.IsActive && !user.IsBanned
+            select user.Id).Distinct().ToListAsync(ct);
+        if (recipients.Count == 0) return 0;
+
+        var now = DateTime.UtcNow;
+        db.Notifications.AddRange(recipients.Select(recipientId => new Notification
+        {
+            RecipientId = recipientId,
+            Kind = NotificationKind.Release,
+            Title = title,
+            Message = message,
+            Link = link,
+            CreatedAtUtc = now
+        }));
+        await db.SaveChangesAsync(ct);
+        return recipients.Count;
+    }
+
     public async Task NotifyReviewersAsync(int subjectId, string? actorId, NotificationKind kind,
         string title, string message, string? link, CancellationToken ct)
     {

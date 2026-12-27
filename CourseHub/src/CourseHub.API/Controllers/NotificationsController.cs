@@ -7,8 +7,28 @@ using Microsoft.AspNetCore.Mvc;
 namespace CourseHub.Controllers;
 
 [Authorize, Route("api/notifications")]
-public sealed class NotificationsController(NotificationQueryService notifications, ICurrentUser user) : ApiControllerBase
+public sealed class NotificationsController(NotificationQueryService notifications, NotificationService broadcaster, ICurrentUser user) : ApiControllerBase
 {
+    public sealed record ReleaseNotificationRequest(string Audience, string Title, string Message, string? Link);
+
+    [HttpPost("release"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> BroadcastRelease([FromBody] ReleaseNotificationRequest request, CancellationToken ct)
+    {
+        var audience = request.Audience?.Trim().ToLowerInvariant();
+        if (audience is not ("students" or "admins"))
+            return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_audience", "Audience must be students or admins."), HttpContext.TraceIdentifier));
+        if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 150 ||
+            string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > 500)
+            return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_release_notification", "Title and message are required and must fit their length limits."), HttpContext.TraceIdentifier));
+        if (!string.IsNullOrWhiteSpace(request.Link) &&
+            (!request.Link.StartsWith('#') && !request.Link.StartsWith('/') || request.Link.StartsWith("//", StringComparison.Ordinal)))
+            return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_notification_link", "Link must be an in-app path."), HttpContext.TraceIdentifier));
+
+        var link = string.IsNullOrWhiteSpace(request.Link) ? null : request.Link.Trim();
+        var count = await broadcaster.BroadcastReleaseAsync(audience == "admins", request.Title.Trim(), request.Message.Trim(), link, ct);
+        return Envelope(new { recipientCount = count, sender = "CourseHub" }, StatusCodes.Status201Created);
+    }
+
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] int page = 1, [FromQuery] int pageSize = 30, CancellationToken ct = default)
     {
