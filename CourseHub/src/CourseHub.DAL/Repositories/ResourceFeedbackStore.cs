@@ -27,6 +27,15 @@ public sealed class ResourceFeedbackStore(AppDbContext db) : IResourceFeedbackSt
         return new FeedbackOverview(average, count, likes, entries, mine, isOwner);
     }
 
+    public async Task<FeedbackSaveContext> GetSaveContextAsync(int resourceId, string userId, CancellationToken ct)
+    {
+        var target = await db.Resources.AsNoTracking().Where(r => r.Id == resourceId)
+            .Select(r => new { r.UploadedById, r.Title }).SingleAsync(ct);
+        var previous = await db.ResourceFeedback.AsNoTracking().Where(f => f.ResourceId == resourceId && f.UserId == userId)
+            .Select(f => new FeedbackInput(f.Stars, f.Liked, f.Review)).SingleOrDefaultAsync(ct);
+        return new FeedbackSaveContext(target.UploadedById, target.Title, previous);
+    }
+
     public async Task SaveAsync(int resourceId, string userId, FeedbackInput input, CancellationToken ct)
     {
         var row = await db.ResourceFeedback.FindAsync([resourceId, userId], ct);

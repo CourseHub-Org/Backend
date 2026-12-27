@@ -1,5 +1,6 @@
 using System.Reflection;
 using CourseHub.Controllers;
+using CourseHub.DAL;
 using CourseHub.Domain.Constants;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -63,6 +64,20 @@ public sealed class AuthAndUploadContractTests
 
         Assert.NotNull(action.GetCustomAttribute<AllowAnonymousAttribute>());
         Assert.Null(action.GetCustomAttribute<AuthorizeAttribute>());
+    }
+
+    [Fact]
+    public void Controllers_DoNotDependDirectlyOnTheDatabaseContext()
+    {
+        var controllers = typeof(AuthController).Assembly.GetTypes()
+            .Where(type => type.Namespace == typeof(AuthController).Namespace && type.Name.EndsWith("Controller", StringComparison.Ordinal));
+        var offenders = controllers.Where(type => type.GetConstructors()
+            .SelectMany(constructor => constructor.GetParameters())
+            .Any(parameter => parameter.ParameterType == typeof(AppDbContext)))
+            .Select(type => type.Name)
+            .ToArray();
+
+        Assert.Empty(offenders);
     }
 
     private static MethodInfo GetAction<TController>(string name) =>

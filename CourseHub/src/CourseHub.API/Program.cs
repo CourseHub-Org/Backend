@@ -68,6 +68,12 @@ public sealed class Program
         builder.Services.AddScoped<ICurrentUser, CourseHub.Services.CurrentUser>();
         builder.Services.AddScoped<CourseHub.Services.ResourceChangeQueue>();
         builder.Services.AddScoped<CourseHub.Services.NotificationService>();
+        builder.Services.AddScoped<CourseHub.Services.AuditLogQueryService>();
+        builder.Services.AddScoped<CourseHub.Services.LeaderboardQueryService>();
+        builder.Services.AddScoped<CourseHub.Services.NotificationQueryService>();
+        builder.Services.AddScoped<CourseHub.Services.ResourceQuestionService>();
+        builder.Services.AddScoped<CourseHub.Services.ResourceReportService>();
+        builder.Services.AddScoped<CourseHub.Services.SiteAnalyticsService>();
         builder.Services.AddSingleton<CourseHub.Services.INotificationEmailQueue, CourseHub.Services.NotificationEmailQueue>();
         builder.Services.AddHostedService<CourseHub.Services.NotificationEmailWorker>();
         builder.Services.AddHostedService<CourseHub.Services.InactivityEmailReminderService>();
