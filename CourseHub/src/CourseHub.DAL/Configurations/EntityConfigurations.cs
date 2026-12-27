@@ -13,6 +13,7 @@ public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refresh
         b.Property(x => x.UserId).HasMaxLength(450);
         b.Property(x => x.TokenHash).HasColumnType("char(64)").IsRequired();
         b.Property(x => x.PreviousTokenHash).HasColumnType("char(64)");
+        b.Property(x => x.ProtectedCurrentToken).HasMaxLength(512).IsUnicode(false);
         b.HasIndex(x => x.TokenHash).IsUnique();
         b.HasIndex(x => x.PreviousTokenHash).IsUnique().HasFilter("[PreviousTokenHash] IS NOT NULL");
         b.HasOne(x => x.User).WithOne().HasForeignKey<RefreshToken>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);

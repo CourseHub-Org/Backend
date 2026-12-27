@@ -14,6 +14,7 @@ public static class DependencyInjection
         services.AddScoped<IValidator<RegisterRequest>, RegisterRequestValidator>();
         services.AddScoped<IValidator<LoginRequest>, LoginRequestValidator>();
         services.AddScoped<IAuthService, AuthService>();
+        services.AddSingleton<RefreshTokenProtector>();
         services.AddScoped<IAdminService, AdminService>();
         services.AddScoped<IProfileService, ProfileService>();
         services.AddScoped<ISpecializationService, SpecializationService>();

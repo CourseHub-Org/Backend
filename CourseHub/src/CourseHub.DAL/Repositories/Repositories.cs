@@ -135,9 +135,22 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
         {
             current.TokenHash = refreshToken.TokenHash;
             current.PreviousTokenHash = refreshToken.PreviousTokenHash;
+            current.PreviousTokenGraceExpiresAtTicks = refreshToken.PreviousTokenGraceExpiresAtTicks;
             current.ExpiresAtTicks = refreshToken.ExpiresAtTicks;
+            current.ProtectedCurrentToken = refreshToken.ProtectedCurrentToken;
         }
         await Db.SaveChangesAsync(ct);
+    }
+    public async Task<bool> TryRotateRefreshTokenAsync(string userId, string expectedCurrentHash, RefreshToken replacement, CancellationToken ct)
+    {
+        var updated = await Db.RefreshTokens.Where(token => token.UserId == userId && token.TokenHash == expectedCurrentHash)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(token => token.TokenHash, replacement.TokenHash)
+                .SetProperty(token => token.PreviousTokenHash, replacement.PreviousTokenHash)
+                .SetProperty(token => token.PreviousTokenGraceExpiresAtTicks, replacement.PreviousTokenGraceExpiresAtTicks)
+                .SetProperty(token => token.ExpiresAtTicks, replacement.ExpiresAtTicks)
+                .SetProperty(token => token.ProtectedCurrentToken, replacement.ProtectedCurrentToken), ct);
+        return updated == 1;
     }
     public async Task RemoveRefreshTokenAsync(string userId, CancellationToken ct)
     {

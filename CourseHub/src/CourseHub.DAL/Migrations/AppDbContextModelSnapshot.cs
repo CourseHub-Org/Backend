@@ -312,8 +312,16 @@ namespace CourseHub.DAL.Migrations
                     b.Property<long>("ExpiresAtTicks")
                         .HasColumnType("bigint");
 
+                    b.Property<long?>("PreviousTokenGraceExpiresAtTicks")
+                        .HasColumnType("bigint");
+
                     b.Property<string>("PreviousTokenHash")
                         .HasColumnType("char(64)");
+
+                    b.Property<string>("ProtectedCurrentToken")
+                        .HasMaxLength(512)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(512)");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
