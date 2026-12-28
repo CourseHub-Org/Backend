@@ -9,24 +9,33 @@ namespace CourseHub.Services;
 public interface INotificationEmailQueue
 {
     void Enqueue(int notificationId);
-    IAsyncEnumerable<int> ReadAllAsync(CancellationToken cancellationToken);
+    void EnqueueEmail(string email, string fullName, string title, string message, string? link);
+    IAsyncEnumerable<NotificationEmailWork> ReadAllAsync(CancellationToken cancellationToken);
 }
+
+public sealed record NotificationEmailWork(int? NotificationId, string? Email = null, string? FullName = null,
+    string? Title = null, string? Message = null, string? Link = null);
 
 public sealed class NotificationEmailQueue : INotificationEmailQueue
 {
-    private readonly Channel<int> _channel = Channel.CreateUnbounded<int>(new UnboundedChannelOptions
+    private readonly Channel<NotificationEmailWork> _channel = Channel.CreateUnbounded<NotificationEmailWork>(new UnboundedChannelOptions
     {
         SingleReader = true,
         SingleWriter = false
     });
 
-    public void Enqueue(int notificationId)
+    public void Enqueue(int notificationId) => Enqueue(new NotificationEmailWork(notificationId));
+
+    public void EnqueueEmail(string email, string fullName, string title, string message, string? link) =>
+        Enqueue(new NotificationEmailWork(null, email, fullName, title, message, link));
+
+    private void Enqueue(NotificationEmailWork work)
     {
-        if (!_channel.Writer.TryWrite(notificationId))
+        if (!_channel.Writer.TryWrite(work))
             throw new InvalidOperationException("The notification email queue is not accepting work.");
     }
 
-    public IAsyncEnumerable<int> ReadAllAsync(CancellationToken cancellationToken) =>
+    public IAsyncEnumerable<NotificationEmailWork> ReadAllAsync(CancellationToken cancellationToken) =>
         _channel.Reader.ReadAllAsync(cancellationToken);
 }
 
@@ -37,11 +46,11 @@ public sealed class NotificationEmailWorker(
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        await foreach (var notificationId in queue.ReadAllAsync(stoppingToken))
+        await foreach (var work in queue.ReadAllAsync(stoppingToken))
         {
             try
             {
-                await SendAsync(notificationId, stoppingToken);
+                await SendAsync(work, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -49,16 +58,26 @@ public sealed class NotificationEmailWorker(
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Could not send email for notification {NotificationId}", notificationId);
+                logger.LogWarning(ex, "Could not send notification email work item {NotificationId}", work.NotificationId);
             }
         }
     }
 
-    private async Task SendAsync(int notificationId, CancellationToken ct)
+    private async Task SendAsync(NotificationEmailWork work, CancellationToken ct)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var emailSender = scope.ServiceProvider.GetRequiredService<IEmailSender>();
+        if (work.NotificationId is null)
+        {
+            if (string.IsNullOrWhiteSpace(work.Email)) return;
+            await emailSender.SendNotificationEmailAsync(work.Email, work.FullName ?? "", work.Title ?? "إشعار من CourseHub",
+                work.Title ?? "إشعار من CourseHub", work.Message ?? "", work.Link, ct);
+            logger.LogInformation("Sent release email notification to {Email}", work.Email);
+            return;
+        }
+
+        var notificationId = work.NotificationId.Value;
         var data = await (from notification in db.Notifications.AsNoTracking()
             join user in db.Users.AsNoTracking() on notification.RecipientId equals user.Id
             where notification.Id == notificationId
