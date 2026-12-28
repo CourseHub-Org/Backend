@@ -8,21 +8,30 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, AppDbContext db, ILogger<AuditLogMiddleware> logger)
     {
-        var unhandledError = false;
         try { await next(context); }
         catch (Exception ex)
         {
-            unhandledError = true;
             logger.LogError(ex, "Unhandled API mutation {Method} {Path} for {TraceId}.",
                 context.Request.Method, context.Request.Path, context.TraceIdentifier);
+            await WriteAuditAsync(context, db, logger, StatusCodes.Status500InternalServerError);
             throw;
         }
 
         if (!context.Request.Path.StartsWithSegments("/api") ||
-            (!unhandledError && context.Response.StatusCode < 200) ||
+            context.Response.StatusCode < 200 ||
             context.User.Identity?.IsAuthenticated != true ||
             context.Request.Method is not ("POST" or "PUT" or "PATCH" or "DELETE"))
             return;
+
+        await WriteAuditAsync(context, db, logger, context.Response.StatusCode);
+    }
+
+    private static async Task WriteAuditAsync(HttpContext context, AppDbContext db,
+        ILogger<AuditLogMiddleware> logger, int statusCode)
+    {
+        if (!context.Request.Path.StartsWithSegments("/api") ||
+            context.User.Identity?.IsAuthenticated != true ||
+            context.Request.Method is not ("POST" or "PUT" or "PATCH" or "DELETE")) return;
 
         var actorId = context.User.FindFirstValue("sub") ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(actorId)) return;
@@ -38,7 +47,7 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
             ActorRole = actorRole[..Math.Min(50, actorRole.Length)],
             HttpMethod = context.Request.Method,
             Path = context.Request.Path.Value is { Length: > 500 } path ? path[..500] : context.Request.Path.Value ?? "/api",
-            StatusCode = unhandledError ? StatusCodes.Status500InternalServerError : context.Response.StatusCode,
+            StatusCode = statusCode,
             OccurredAtUtc = DateTime.UtcNow
         };
 
