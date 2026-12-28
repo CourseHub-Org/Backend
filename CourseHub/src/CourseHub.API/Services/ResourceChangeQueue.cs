@@ -148,6 +148,13 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
     public async Task<Result<ChangeReceipt>> DeleteAsync(int id, CancellationToken ct)
     {
         if (!user.IsAuthenticated || string.IsNullOrWhiteSpace(user.UserId)) return Error.Unauthorized();
+        if (user.IsAdmin)
+        {
+            var deleted = await resources.DeleteAsync(id, ct);
+            return deleted.IsSuccess
+                ? new ChangeReceipt(0, ChangeStatus.Approved.ToString(), id)
+                : deleted.Error!;
+        }
         var resource = await db.Resources.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
         if (resource == null) return Error.NotFound("resource_not_found", "Resource not found.");
         if (resource.UploadedById != user.UserId && !await CanReviewSubjectAsync(resource.SubjectId, ct)) return Error.Forbidden();

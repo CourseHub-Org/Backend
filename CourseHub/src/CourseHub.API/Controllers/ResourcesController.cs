@@ -53,7 +53,8 @@ public sealed class ResourcesController(IResourceService service, ResourceChange
 
     [Authorize, HttpDelete("{id:int}")]
     public async Task<IActionResult> Delete(int id, CancellationToken ct) =>
-        Handle(await changes.DeleteAsync(id, ct), dto => Envelope(dto, StatusCodes.Status202Accepted));
+        Handle(await changes.DeleteAsync(id, ct), dto => Envelope(dto,
+            dto.Status == "Approved" ? StatusCodes.Status200OK : StatusCodes.Status202Accepted));
 
     [Authorize, HttpPut("{id:int}")]
     public async Task<IActionResult> UpdateMetadata(int id, [FromBody] ResourceMetadataUpdate request, CancellationToken ct) =>
