@@ -271,7 +271,13 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
 {
     public void Configure(EntityTypeBuilder<Resource> b)
     {
-        b.ToTable("Resources", t => t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam','QuestionBank','SolvedQuestions','Quiz','Assignment','AssignmentSolution','LabSheet','Material')"));
+        b.ToTable("Resources", t =>
+        {
+            t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam','QuestionBank','SolvedQuestions','Quiz','Assignment','AssignmentSolution','LabSheet','Material')");
+            // Resources has a database trigger enforcing upload quotas. SQL Server
+            // rejects OUTPUT without INTO on tables with enabled triggers (error 334).
+            t.UseSqlOutputClause(false);
+        });
         b.HasKey(x => x.Id);
         b.Property(x => x.Title).HasMaxLength(200).IsRequired();
         b.Property<string>("NormalizedTitle").HasMaxLength(200).HasComputedColumnSql("UPPER(LTRIM(RTRIM([Title])))", stored: true);
