@@ -99,7 +99,7 @@ public sealed class AdminService(
             return Error.Unexpected();
         }
 
-        if (!await RevokeSessionsAsync(student)) return Error.Unexpected();
+        if (!await RevokeSessionsAsync(student, ct)) return Error.Unexpected();
 
         var profile = await work.Users.GetWithSpecializationAsync(student.Id, ct);
         return ToDto(profile ?? student, Roles.CohortAdmin, profile?.Specialization ?? student.Specialization);
@@ -125,7 +125,7 @@ public sealed class AdminService(
             if (addedStudentRole) await users.RemoveFromRoleAsync(admin, Roles.Student);
             return Error.Unexpected();
         }
-        if (!await RevokeSessionsAsync(admin)) return Error.Unexpected();
+        if (!await RevokeSessionsAsync(admin, ct)) return Error.Unexpected();
         return Result.Success();
     }
 
@@ -158,7 +158,7 @@ public sealed class AdminService(
             return Error.Unexpected();
         }
 
-        if (!await RevokeSessionsAsync(admin)) return Error.Unexpected();
+        if (!await RevokeSessionsAsync(admin, ct)) return Error.Unexpected();
 
         return Result.Success();
     }
@@ -196,7 +196,7 @@ public sealed class AdminService(
             return Error.Unexpected();
         }
 
-        if (!await RevokeSessionsAsync(admin)) return Error.Unexpected();
+        if (!await RevokeSessionsAsync(admin, ct)) return Error.Unexpected();
 
         return Result.Success();
     }
@@ -296,7 +296,7 @@ public sealed class AdminService(
         student.IsActive = isActive;
         var result = await users.UpdateAsync(student);
         if (!result.Succeeded) return Error.Unexpected();
-        if (!await RevokeSessionsAsync(student)) return Error.Unexpected();
+        if (!await RevokeSessionsAsync(student, ct)) return Error.Unexpected();
         return Result.Success();
     }
 
@@ -314,7 +314,7 @@ public sealed class AdminService(
         student.IsIpBanned = isBanned && banIp;
         var result = await users.UpdateAsync(student);
         if (!result.Succeeded) return Error.Unexpected();
-        if (!await RevokeSessionsAsync(student)) return Error.Unexpected();
+        if (!await RevokeSessionsAsync(student, ct)) return Error.Unexpected();
         return Result.Success();
     }
 
@@ -358,8 +358,9 @@ public sealed class AdminService(
             user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadedFileCount);
     }
 
-    private async Task<bool> RevokeSessionsAsync(ApplicationUser user)
+    private async Task<bool> RevokeSessionsAsync(ApplicationUser user, CancellationToken ct)
     {
+        await work.Users.RemoveAllRefreshTokensAsync(user.Id, ct);
         await users.RemoveAuthenticationTokenAsync(user, "CourseHub", "refreshToken");
         return (await users.UpdateSecurityStampAsync(user)).Succeeded;
     }

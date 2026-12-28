@@ -71,7 +71,7 @@ public interface IAuthService
     Task<Result<GoogleSignInOutcome>> GoogleLoginAsync(GoogleIdentity identity, string? ip, CancellationToken ct);
     Task<Result<AuthSession>> CompleteGoogleRegistrationAsync(GoogleIdentity identity, GoogleStudentProfileRequest request, string? ip, CancellationToken ct);
     Task<Result<AuthSession>> RefreshAsync(string? rawToken, CancellationToken ct);
-    Task<Result> LogoutAsync(string userId, CancellationToken ct);
+    Task<Result> LogoutAsync(string userId, string? refreshToken, CancellationToken ct);
     Task<Result> ChangePasswordAsync(string userId, ChangePasswordRequest request, CancellationToken ct);
     Task<Result<UserDto>> MeAsync(string userId, CancellationToken ct);
 }

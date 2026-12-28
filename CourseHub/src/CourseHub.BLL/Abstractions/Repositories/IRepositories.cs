@@ -53,8 +53,9 @@ public interface IUserRepository
     Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct);
     Task<RefreshToken?> FindRefreshTokenByHashAsync(string hash, CancellationToken ct);
     Task StoreRefreshTokenAsync(RefreshToken refreshToken, CancellationToken ct);
-    Task<bool> TryRotateRefreshTokenAsync(string userId, string expectedCurrentHash, RefreshToken replacement, CancellationToken ct);
-    Task RemoveRefreshTokenAsync(string userId, CancellationToken ct);
+    Task<bool> TryRotateRefreshTokenAsync(Guid sessionId, string expectedCurrentHash, RefreshToken replacement, CancellationToken ct);
+    Task RemoveRefreshTokenAsync(Guid sessionId, CancellationToken ct);
+    Task RemoveAllRefreshTokensAsync(string userId, CancellationToken ct);
     Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct);
     Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct);
     Task AddBlacklistedEmailAsync(string normalizedEmail, DateTime blacklistedAtUtc, CancellationToken ct);

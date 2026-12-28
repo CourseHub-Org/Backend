@@ -377,7 +377,7 @@ public sealed class AuthService(
         var user = storedToken.User;
         if (!user.IsActive || user.IsBanned)
         {
-            await unitOfWork.Users.RemoveRefreshTokenAsync(user.Id, ct);
+            await unitOfWork.Users.RemoveRefreshTokenAsync(storedToken.Id, ct);
             return Error.Unauthorized(ErrorCodes.AccountDisabled, "This account is disabled.");
         }
         if (!FixedTimeEquals(storedToken.TokenHash, hash))
@@ -386,12 +386,12 @@ public sealed class AuthService(
                 return await CreateRefreshedSessionAsync(user, currentRawToken, new DateTime(storedToken.ExpiresAtTicks, DateTimeKind.Utc), ct);
 
             // A previous token was replayed; invalidate the currently stored token.
-            await unitOfWork.Users.RemoveRefreshTokenAsync(user.Id, ct);
+            await unitOfWork.Users.RemoveRefreshTokenAsync(storedToken.Id, ct);
             return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token reuse was detected.");
         }
         if (new DateTime(storedToken.ExpiresAtTicks, DateTimeKind.Utc) <= timeProvider.GetUtcNow())
         {
-            await unitOfWork.Users.RemoveRefreshTokenAsync(user.Id, ct);
+            await unitOfWork.Users.RemoveRefreshTokenAsync(storedToken.Id, ct);
             return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is expired.");
         }
         var pair = tokens.CreateRefreshToken();
@@ -399,6 +399,7 @@ public sealed class AuthService(
         var refreshExpiry = now.AddDays(jwt.Value.RefreshTokenDays).UtcDateTime;
         var replacement = new RefreshToken
         {
+            Id = storedToken.Id,
             UserId = user.Id,
             TokenHash = pair.Hash,
             PreviousTokenHash = storedToken.TokenHash,
@@ -406,7 +407,7 @@ public sealed class AuthService(
             ExpiresAtTicks = refreshExpiry.Ticks,
             ProtectedCurrentToken = refreshTokenProtector.Protect(pair.Raw)
         };
-        if (!await unitOfWork.Users.TryRotateRefreshTokenAsync(user.Id, storedToken.TokenHash, replacement, ct))
+        if (!await unitOfWork.Users.TryRotateRefreshTokenAsync(storedToken.Id, storedToken.TokenHash, replacement, ct))
         {
             var concurrentToken = await unitOfWork.Users.FindRefreshTokenByHashAsync(hash, ct);
             if (concurrentToken is not null && TryRecoverConcurrentRefresh(concurrentToken, hash, out var concurrentRawToken))
@@ -417,13 +418,13 @@ public sealed class AuthService(
         return await CreateRefreshedSessionAsync(user, pair.Raw, refreshExpiry, ct);
     }
 
-    public async Task<Result> LogoutAsync(string userId, CancellationToken ct)
+    public async Task<Result> LogoutAsync(string userId, string? rawRefreshToken, CancellationToken ct)
     {
-        var user = await users.FindByIdAsync(userId);
-        if (user is not null)
+        if (!string.IsNullOrWhiteSpace(rawRefreshToken))
         {
-            await unitOfWork.Users.RemoveRefreshTokenAsync(userId, ct);
-            await users.UpdateSecurityStampAsync(user);
+            var session = await unitOfWork.Users.FindRefreshTokenByHashAsync(tokens.Hash(rawRefreshToken), ct);
+            if (session is not null && session.UserId == userId)
+                await unitOfWork.Users.RemoveRefreshTokenAsync(session.Id, ct);
         }
         return Result.Success();
     }
@@ -437,7 +438,7 @@ public sealed class AuthService(
             ? await users.ChangePasswordAsync(user, request.CurrentPassword, request.NewPassword)
             : await users.AddPasswordAsync(user, request.NewPassword);
         if (!changed.Succeeded) return Error.Validation(IdentityDetails(changed));
-        await unitOfWork.Users.RemoveRefreshTokenAsync(userId, ct);
+        await unitOfWork.Users.RemoveAllRefreshTokensAsync(userId, ct);
         await users.UpdateSecurityStampAsync(user);
         return Result.Success();
     }

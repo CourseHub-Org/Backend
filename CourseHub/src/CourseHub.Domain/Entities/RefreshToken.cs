@@ -2,6 +2,7 @@ namespace CourseHub.Domain.Entities;
 
 public sealed class RefreshToken
 {
+    public Guid Id { get; set; } = Guid.NewGuid();
     public string UserId { get; set; } = string.Empty;
     public string TokenHash { get; set; } = string.Empty;
     public string? PreviousTokenHash { get; set; }

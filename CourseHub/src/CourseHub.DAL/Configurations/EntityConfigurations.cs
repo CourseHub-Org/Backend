@@ -21,14 +21,16 @@ public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refresh
     public void Configure(EntityTypeBuilder<RefreshToken> b)
     {
         b.ToTable("RefreshTokens");
-        b.HasKey(x => x.UserId);
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Id).ValueGeneratedNever();
         b.Property(x => x.UserId).HasMaxLength(450);
         b.Property(x => x.TokenHash).HasColumnType("char(64)").IsRequired();
         b.Property(x => x.PreviousTokenHash).HasColumnType("char(64)");
         b.Property(x => x.ProtectedCurrentToken).HasMaxLength(512).IsUnicode(false);
         b.HasIndex(x => x.TokenHash).IsUnique();
         b.HasIndex(x => x.PreviousTokenHash).IsUnique().HasFilter("[PreviousTokenHash] IS NOT NULL");
-        b.HasOne(x => x.User).WithOne().HasForeignKey<RefreshToken>(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.HasIndex(x => x.UserId);
+        b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
     }
 }
 
