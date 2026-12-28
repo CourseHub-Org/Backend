@@ -8,10 +8,18 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, AppDbContext db, ILogger<AuditLogMiddleware> logger)
     {
-        await next(context);
+        var unhandledError = false;
+        try { await next(context); }
+        catch (Exception ex)
+        {
+            unhandledError = true;
+            logger.LogError(ex, "Unhandled API mutation {Method} {Path} for {TraceId}.",
+                context.Request.Method, context.Request.Path, context.TraceIdentifier);
+            throw;
+        }
 
         if (!context.Request.Path.StartsWithSegments("/api") ||
-            context.Response.StatusCode < 200 ||
+            (!unhandledError && context.Response.StatusCode < 200) ||
             context.User.Identity?.IsAuthenticated != true ||
             context.Request.Method is not ("POST" or "PUT" or "PATCH" or "DELETE"))
             return;
@@ -30,12 +38,13 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
             ActorRole = actorRole[..Math.Min(50, actorRole.Length)],
             HttpMethod = context.Request.Method,
             Path = context.Request.Path.Value is { Length: > 500 } path ? path[..500] : context.Request.Path.Value ?? "/api",
-            StatusCode = context.Response.StatusCode,
+            StatusCode = unhandledError ? StatusCodes.Status500InternalServerError : context.Response.StatusCode,
             OccurredAtUtc = DateTime.UtcNow
         };
 
         try
         {
+            db.ChangeTracker.Clear();
             db.AuditLogs.Add(entry);
             await db.SaveChangesAsync(context.RequestAborted);
         }
