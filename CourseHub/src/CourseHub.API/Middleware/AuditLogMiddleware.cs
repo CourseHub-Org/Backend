@@ -19,7 +19,8 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
         {
             logger.LogError(ex, "Unhandled API mutation {Method} {Path} for {TraceId}.",
                 context.Request.Method, context.Request.Path, context.TraceIdentifier);
-            await WriteAuditAsync(context, db, logger, StatusCodes.Status500InternalServerError);
+            await WriteAuditAsync(context, db, logger, StatusCodes.Status500InternalServerError,
+                GetFailureTag(ex));
             throw;
         }
 
@@ -33,7 +34,7 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
     }
 
     private static async Task WriteAuditAsync(HttpContext context, AppDbContext db,
-        ILogger<AuditLogMiddleware> logger, int statusCode)
+        ILogger<AuditLogMiddleware> logger, int statusCode, string? failureTag = null)
     {
         if (!context.Request.Path.StartsWithSegments("/api") ||
             context.User.Identity?.IsAuthenticated != true ||
@@ -46,13 +47,17 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
         if (roles.Length == 0) roles = context.User.FindAll(ClaimTypes.Role).Select(c => c.Value).ToArray();
         var actorName = context.User.FindFirstValue("name") ?? context.User.Identity.Name ?? actorId;
         var actorRole = string.Join(",", roles);
+        var requestPath = context.Request.Path.Value ?? "/api";
+        if (!string.IsNullOrWhiteSpace(failureTag))
+            requestPath = $"{requestPath} [failure:{failureTag}]";
+
         var entry = new AuditLog
         {
             ActorId = actorId,
             ActorName = actorName[..Math.Min(150, actorName.Length)],
             ActorRole = actorRole[..Math.Min(50, actorRole.Length)],
             HttpMethod = context.Request.Method,
-            Path = context.Request.Path.Value is { Length: > 500 } path ? path[..500] : context.Request.Path.Value ?? "/api",
+            Path = requestPath.Length > 500 ? requestPath[..500] : requestPath,
             StatusCode = statusCode,
             OccurredAtUtc = DateTime.UtcNow
         };
@@ -67,6 +72,18 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
         {
             logger.LogWarning(ex, "Could not persist audit entry for {Method} {Path} by {ActorId}.", entry.HttpMethod, entry.Path, entry.ActorId);
         }
+    }
+
+    // Store only a safe exception identifier in the admin audit table. Never store
+    // exception messages, request bodies, SQL text, or user supplied content there.
+    private static string GetFailureTag(Exception exception)
+    {
+        var root = exception;
+        while (root.InnerException is not null) root = root.InnerException;
+
+        var type = root.GetType().Name;
+        var number = root.GetType().GetProperty("Number")?.GetValue(root);
+        return number is int code ? $"{type}#{code}" : type;
     }
 
     private static bool IsCriticalMutation(string method, PathString path)
