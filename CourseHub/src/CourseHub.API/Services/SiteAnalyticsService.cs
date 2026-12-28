@@ -1,4 +1,5 @@
 using CourseHub.DAL;
+using CourseHub.Domain.Constants;
 using CourseHub.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,7 +7,7 @@ namespace CourseHub.Services;
 
 public sealed record DailyStats(string Date, int Visitors, int NewVisitors, int PageViews, int Registrations, int SignIns);
 public sealed record AnalyticsSummary(string Today, IReadOnlyList<DailyStats> Daily, int Visitors, int NewVisitors,
-    int PageViews, int Registrations, int SignIns);
+    int PageViews, int Registrations, int SignIns, int RegisteredUsers, int Students, int Admins);
 
 public sealed class SiteAnalyticsService(AppDbContext db, TimeProvider clock)
 {
@@ -51,6 +52,18 @@ public sealed class SiteAnalyticsService(AppDbContext db, TimeProvider clock)
         var activeAccounts = await db.Users.AsNoTracking().Where(x => x.LastLoginAtUtc >= startUtc && x.LastLoginAtUtc < endUtc)
             .Select(x => x.LastLoginAtUtc!.Value).ToListAsync(ct);
 
+        var roleIds = await db.Roles.AsNoTracking()
+            .Where(x => x.Name == Roles.Student || x.Name == Roles.Admin || x.Name == Roles.CohortAdmin)
+            .ToDictionaryAsync(x => x.Name!, x => x.Id, ct);
+        var studentRoleId = roleIds.GetValueOrDefault(Roles.Student);
+        var adminRoleIds = new[] { roleIds.GetValueOrDefault(Roles.Admin), roleIds.GetValueOrDefault(Roles.CohortAdmin) }
+            .Where(x => !string.IsNullOrEmpty(x)).ToArray();
+        var admins = adminRoleIds.Length == 0 ? 0 : await db.Users.AsNoTracking()
+            .CountAsync(user => db.UserRoles.Any(role => role.UserId == user.Id && adminRoleIds.Contains(role.RoleId)), ct);
+        var students = string.IsNullOrEmpty(studentRoleId) ? 0 : await db.Users.AsNoTracking()
+            .CountAsync(user => db.UserRoles.Any(role => role.UserId == user.Id && role.RoleId == studentRoleId)
+                && !db.UserRoles.Any(role => role.UserId == user.Id && adminRoleIds.Contains(role.RoleId)), ct);
+
         var daily = Enumerable.Range(0, days).Select(offset =>
         {
             var date = today.AddDays(offset - (days - 1));
@@ -70,7 +83,7 @@ public sealed class SiteAnalyticsService(AppDbContext db, TimeProvider clock)
         return new AnalyticsSummary(today.ToString("yyyy-MM-dd"), daily,
             visitorDays.Where(x => x.DayStartUtc == todayStartUtc).Select(x => x.VisitorId).Distinct().Count(),
             visitors.Count(x => x.FirstSeenAtUtc >= startUtc && x.FirstSeenAtUtc < endUtc),
-            visitorDays.Sum(x => x.PageViews), newUsers.Count, activeAccounts.Count);
+            visitorDays.Sum(x => x.PageViews), newUsers.Count, activeAccounts.Count, students + admins, students, admins);
     }
 
     private static TimeZoneInfo GetLocalTimeZone()

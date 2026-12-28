@@ -7,30 +7,56 @@ namespace CourseHub.Services;
 
 public sealed class NotificationService(AppDbContext db, INotificationEmailQueue emailQueue, ILogger<NotificationService> logger)
 {
-    public async Task<int> BroadcastReleaseAsync(bool admins, string title, string message, string? link, CancellationToken ct)
+    public async Task<(int RecipientCount, int EmailQueuedCount)> BroadcastReleaseAsync(string audience, string delivery, string title, string message, string? link, CancellationToken ct)
     {
-        var recipientRoles = admins
-            ? new[] { CourseHub.Domain.Constants.Roles.Admin, CourseHub.Domain.Constants.Roles.CohortAdmin }
-            : new[] { CourseHub.Domain.Constants.Roles.Student };
+        var recipientRoles = audience switch
+        {
+            "admins" => new[] { CourseHub.Domain.Constants.Roles.Admin, CourseHub.Domain.Constants.Roles.CohortAdmin },
+            "students" => new[] { CourseHub.Domain.Constants.Roles.Student },
+            _ => new[] { CourseHub.Domain.Constants.Roles.Student, CourseHub.Domain.Constants.Roles.Admin, CourseHub.Domain.Constants.Roles.CohortAdmin },
+        };
         var recipients = await (from user in db.Users.AsNoTracking()
             join userRole in db.UserRoles on user.Id equals userRole.UserId
             join role in db.Roles on userRole.RoleId equals role.Id
             where recipientRoles.Contains(role.Name!) && user.IsActive && !user.IsBanned
-            select user.Id).Distinct().ToListAsync(ct);
-        if (recipients.Count == 0) return 0;
+            select new { user.Id, user.Email, user.FullName, user.EmailConfirmed }).Distinct().ToListAsync(ct);
+        if (recipients.Count == 0) return (0, 0);
 
-        var now = DateTime.UtcNow;
-        db.Notifications.AddRange(recipients.Select(recipientId => new Notification
+        var sendInApp = delivery is "notification" or "both";
+        var sendEmail = delivery is "email" or "both";
+        var emailRecipients = recipients.Where(x => x.EmailConfirmed && !string.IsNullOrWhiteSpace(x.Email)).ToArray();
+        Notification[] releaseNotifications = sendInApp ? recipients.Select(recipient => new Notification
         {
-            RecipientId = recipientId,
+            RecipientId = recipient.Id,
             Kind = NotificationKind.Release,
             Title = title,
             Message = message,
             Link = link,
-            CreatedAtUtc = now
-        }));
-        await db.SaveChangesAsync(ct);
-        return recipients.Count;
+            CreatedAtUtc = DateTime.UtcNow
+        }).ToArray() : Array.Empty<Notification>();
+
+        if (releaseNotifications.Length > 0)
+        {
+            db.Notifications.AddRange(releaseNotifications);
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (sendEmail)
+        {
+            if (sendInApp)
+            {
+                var confirmedIds = emailRecipients.Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
+                foreach (var notification in releaseNotifications.Where(x => confirmedIds.Contains(x.RecipientId)))
+                    emailQueue.Enqueue(notification.Id);
+            }
+            else
+            {
+                foreach (var recipient in emailRecipients)
+                    emailQueue.EnqueueEmail(recipient.Email!, recipient.FullName, title, message, link);
+            }
+        }
+
+        return (sendInApp ? recipients.Count : emailRecipients.Length, sendEmail ? emailRecipients.Length : 0);
     }
 
     public async Task NotifyReviewersAsync(int subjectId, string? actorId, NotificationKind kind,

@@ -9,14 +9,17 @@ namespace CourseHub.Controllers;
 [Authorize, Route("api/notifications")]
 public sealed class NotificationsController(NotificationQueryService notifications, NotificationService broadcaster, ICurrentUser user) : ApiControllerBase
 {
-    public sealed record ReleaseNotificationRequest(string Audience, string Title, string Message, string? Link);
+    public sealed record ReleaseNotificationRequest(string Audience, string Delivery, string Title, string Message, string? Link);
 
     [HttpPost("release"), Authorize(Policy = "AdminOnly")]
     public async Task<IActionResult> BroadcastRelease([FromBody] ReleaseNotificationRequest request, CancellationToken ct)
     {
         var audience = request.Audience?.Trim().ToLowerInvariant();
-        if (audience is not ("students" or "admins"))
-            return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_audience", "Audience must be students or admins."), HttpContext.TraceIdentifier));
+        if (audience is not ("students" or "admins" or "all"))
+            return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_audience", "Audience must be students, admins, or all."), HttpContext.TraceIdentifier));
+        var delivery = request.Delivery?.Trim().ToLowerInvariant();
+        if (delivery is not ("notification" or "email" or "both"))
+            return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_delivery", "Delivery must be notification, email, or both."), HttpContext.TraceIdentifier));
         if (string.IsNullOrWhiteSpace(request.Title) || request.Title.Trim().Length > 150 ||
             string.IsNullOrWhiteSpace(request.Message) || request.Message.Trim().Length > 500)
             return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_release_notification", "Title and message are required and must fit their length limits."), HttpContext.TraceIdentifier));
@@ -25,8 +28,8 @@ public sealed class NotificationsController(NotificationQueryService notificatio
             return BadRequest(new ApiResponse<object>(false, null, new ApiError("invalid_notification_link", "Link must be an in-app path."), HttpContext.TraceIdentifier));
 
         var link = string.IsNullOrWhiteSpace(request.Link) ? null : request.Link.Trim();
-        var count = await broadcaster.BroadcastReleaseAsync(audience == "admins", request.Title.Trim(), request.Message.Trim(), link, ct);
-        return Envelope(new { recipientCount = count, sender = "CourseHub" }, StatusCodes.Status201Created);
+        var result = await broadcaster.BroadcastReleaseAsync(audience, delivery, request.Title.Trim(), request.Message.Trim(), link, ct);
+        return Envelope(new { recipientCount = result.RecipientCount, emailQueuedCount = result.EmailQueuedCount, sender = "CourseHub" }, StatusCodes.Status201Created);
     }
 
     [HttpGet]
