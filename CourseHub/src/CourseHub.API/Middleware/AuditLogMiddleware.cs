@@ -11,7 +11,7 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
         await next(context);
 
         if (!context.Request.Path.StartsWithSegments("/api") ||
-            context.Response.StatusCode is < 200 or >= 300 ||
+            context.Response.StatusCode < 200 ||
             context.User.Identity?.IsAuthenticated != true ||
             context.Request.Method is not ("POST" or "PUT" or "PATCH" or "DELETE"))
             return;
