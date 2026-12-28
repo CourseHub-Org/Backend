@@ -93,7 +93,7 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
     [Authorize, HttpPost("logout")]
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
-        var result = await auth.LogoutAsync(currentUser.UserId!, ct);
+        var result = await auth.LogoutAsync(currentUser.UserId!, Request.Cookies[CookieName], ct);
         Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/api/auth", SameSite = _sameSite, Secure = !environment.IsDevelopment(), HttpOnly = true });
         return Handle(result);
     }

@@ -305,9 +305,8 @@ namespace CourseHub.DAL.Migrations
 
             modelBuilder.Entity("CourseHub.Domain.Entities.RefreshToken", b =>
                 {
-                    b.Property<string>("UserId")
-                        .HasMaxLength(450)
-                        .HasColumnType("nvarchar(450)");
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
 
                     b.Property<long>("ExpiresAtTicks")
                         .HasColumnType("bigint");
@@ -327,7 +326,12 @@ namespace CourseHub.DAL.Migrations
                         .IsRequired()
                         .HasColumnType("char(64)");
 
-                    b.HasKey("UserId");
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
 
                     b.HasIndex("PreviousTokenHash")
                         .IsUnique()
@@ -335,6 +339,8 @@ namespace CourseHub.DAL.Migrations
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
+
+                    b.HasIndex("UserId");
 
                     b.ToTable("RefreshTokens", (string)null);
                 });
@@ -1011,8 +1017,8 @@ namespace CourseHub.DAL.Migrations
             modelBuilder.Entity("CourseHub.Domain.Entities.RefreshToken", b =>
                 {
                     b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "User")
-                        .WithOne()
-                        .HasForeignKey("CourseHub.Domain.Entities.RefreshToken", "UserId")
+                        .WithMany()
+                        .HasForeignKey("UserId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 

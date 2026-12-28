@@ -9,5 +9,5 @@ public sealed class JwtOptions
     [Required] public string Audience { get; init; } = "CourseHub.Client";
     [Required, MinLength(32)] public string Key { get; init; } = string.Empty;
     [Range(1, 120)] public int AccessTokenMinutes { get; init; } = 120;
-    [Range(1, 30)] public int RefreshTokenDays { get; init; } = 7;
+    [Range(1, 365)] public int RefreshTokenDays { get; init; } = 365;
 }

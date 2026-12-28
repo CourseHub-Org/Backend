@@ -128,22 +128,12 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
             .FirstOrDefaultAsync(token => token.TokenHash == hash || token.PreviousTokenHash == hash, ct);
     public async Task StoreRefreshTokenAsync(RefreshToken refreshToken, CancellationToken ct)
     {
-        var current = await Db.RefreshTokens.FindAsync([refreshToken.UserId], ct);
-        if (current is null)
-            await Db.RefreshTokens.AddAsync(refreshToken, ct);
-        else
-        {
-            current.TokenHash = refreshToken.TokenHash;
-            current.PreviousTokenHash = refreshToken.PreviousTokenHash;
-            current.PreviousTokenGraceExpiresAtTicks = refreshToken.PreviousTokenGraceExpiresAtTicks;
-            current.ExpiresAtTicks = refreshToken.ExpiresAtTicks;
-            current.ProtectedCurrentToken = refreshToken.ProtectedCurrentToken;
-        }
+        await Db.RefreshTokens.AddAsync(refreshToken, ct);
         await Db.SaveChangesAsync(ct);
     }
-    public async Task<bool> TryRotateRefreshTokenAsync(string userId, string expectedCurrentHash, RefreshToken replacement, CancellationToken ct)
+    public async Task<bool> TryRotateRefreshTokenAsync(Guid sessionId, string expectedCurrentHash, RefreshToken replacement, CancellationToken ct)
     {
-        var updated = await Db.RefreshTokens.Where(token => token.UserId == userId && token.TokenHash == expectedCurrentHash)
+        var updated = await Db.RefreshTokens.Where(token => token.Id == sessionId && token.TokenHash == expectedCurrentHash)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(token => token.TokenHash, replacement.TokenHash)
                 .SetProperty(token => token.PreviousTokenHash, replacement.PreviousTokenHash)
@@ -152,13 +142,15 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
                 .SetProperty(token => token.ProtectedCurrentToken, replacement.ProtectedCurrentToken), ct);
         return updated == 1;
     }
-    public async Task RemoveRefreshTokenAsync(string userId, CancellationToken ct)
+    public async Task RemoveRefreshTokenAsync(Guid sessionId, CancellationToken ct)
     {
-        var refreshToken = await Db.RefreshTokens.FindAsync([userId], ct);
+        var refreshToken = await Db.RefreshTokens.FindAsync([sessionId], ct);
         if (refreshToken is null) return;
         Db.RefreshTokens.Remove(refreshToken);
         await Db.SaveChangesAsync(ct);
     }
+    public Task RemoveAllRefreshTokensAsync(string userId, CancellationToken ct) =>
+        Db.RefreshTokens.Where(token => token.UserId == userId).ExecuteDeleteAsync(ct);
     public Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct) =>
         Db.Users.AsNoTracking().AnyAsync(x => x.IsIpBanned && x.LastKnownIpAddress == ipAddress, ct);
     public Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct) =>
