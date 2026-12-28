@@ -8,6 +8,12 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(HttpContext context, AppDbContext db, ILogger<AuditLogMiddleware> logger)
     {
+        if (!IsCriticalMutation(context.Request.Method, context.Request.Path))
+        {
+            await next(context);
+            return;
+        }
+
         try { await next(context); }
         catch (Exception ex)
         {
@@ -31,7 +37,7 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
     {
         if (!context.Request.Path.StartsWithSegments("/api") ||
             context.User.Identity?.IsAuthenticated != true ||
-            context.Request.Method is not ("POST" or "PUT" or "PATCH" or "DELETE")) return;
+            !IsCriticalMutation(context.Request.Method, context.Request.Path)) return;
 
         var actorId = context.User.FindFirstValue("sub") ?? context.User.FindFirstValue(ClaimTypes.NameIdentifier);
         if (string.IsNullOrWhiteSpace(actorId)) return;
@@ -61,5 +67,33 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
         {
             logger.LogWarning(ex, "Could not persist audit entry for {Method} {Path} by {ActorId}.", entry.HttpMethod, entry.Path, entry.ActorId);
         }
+    }
+
+    private static bool IsCriticalMutation(string method, PathString path)
+    {
+        var route = path.Value ?? string.Empty;
+        if (method.Equals("POST", StringComparison.OrdinalIgnoreCase))
+            return route.Equals("/api/resources", StringComparison.OrdinalIgnoreCase)
+                || route.Equals("/api/resources/drive-link", StringComparison.OrdinalIgnoreCase)
+                || route.Equals("/api/subjects", StringComparison.OrdinalIgnoreCase);
+        if (method.Equals("PUT", StringComparison.OrdinalIgnoreCase))
+            return IsNumericResourceOrSubjectRoute(route)
+                || (route.StartsWith("/api/admin/students/", StringComparison.OrdinalIgnoreCase)
+                    && route.EndsWith("/ban", StringComparison.OrdinalIgnoreCase));
+        if (method.Equals("DELETE", StringComparison.OrdinalIgnoreCase))
+            return IsNumericResourceOrSubjectRoute(route)
+                || (route.StartsWith("/api/admin/students/", StringComparison.OrdinalIgnoreCase)
+                    && Guid.TryParse(route["/api/admin/students/".Length..], out _));
+        return false;
+    }
+
+    private static bool IsNumericResourceOrSubjectRoute(string route)
+    {
+        const string resources = "/api/resources/";
+        const string subjects = "/api/subjects/";
+        return (route.StartsWith(resources, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(route[resources.Length..], out _))
+            || (route.StartsWith(subjects, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(route[subjects.Length..], out _));
     }
 }
