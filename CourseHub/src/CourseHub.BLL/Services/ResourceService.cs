@@ -20,7 +20,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (parent is null || (!parent.Subject.IsActive && !isAdmin)) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
         if (parent.ParentResourceId.HasValue) return Result<IReadOnlyList<ResourceDto>>.Success([]);
         var files = await work.Resources.ListRelatedAsync(id, ct);
-        return Result<IReadOnlyList<ResourceDto>>.Success(files.Select(Map).ToArray());
+        return Result<IReadOnlyList<ResourceDto>>.Success(await MapManyAsync(files, ct));
     }
 
     private const string PdfContentType = "application/pdf";
@@ -75,7 +75,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
             await work.SaveChangesAsync(ct);
         }
         catch (UniqueConstraintViolationException ex) { return ex.IndexName == "IX_Resources_SubjectId_NormalizedTitle" ? DuplicateTitle() : Error.Conflict(ErrorCodes.DuplicateResource, "This link already exists in this subject."); }
-        return Map(await work.Resources.GetWithDetailsAsync(resource.Id, ct) ?? resource);
+        return await MapAsync(await work.Resources.GetWithDetailsAsync(resource.Id, ct) ?? resource, ct);
     }
 
     public async Task<Result<PagedResult<ResourceDto>>> ListBySubjectAsync(int subjectId, string? order, int page, int pageSize, bool isAdmin, CancellationToken ct)
@@ -91,14 +91,14 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
             return new Error(ErrorCodes.InvalidSortOrder, "Order must be 'asc' or 'desc'.", ErrorType.Validation);
         page = Math.Max(page, 1); pageSize = Math.Clamp(pageSize, 1, Limits.MaxPageSize);
         var rows = await work.Resources.SearchAsync(new ResourceSearchCriteria(query, subjectId, category, sort, page, pageSize, isAdmin), ct);
-        return new PagedResult<ResourceDto>(rows.Items.Select(Map).ToArray(), rows.Page, rows.PageSize, rows.TotalCount, rows.TotalPages, rows.Message);
+        return new PagedResult<ResourceDto>(await MapManyAsync(rows.Items, ct), rows.Page, rows.PageSize, rows.TotalCount, rows.TotalPages, rows.Message);
     }
 
     public async Task<Result<ResourceDto>> GetAsync(int id, bool isAdmin, CancellationToken ct)
     {
         var resource = await work.Resources.GetWithDetailsAsync(id, ct);
         if (resource is null || (!resource.Subject.IsActive && !isAdmin)) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
-        return Map(resource);
+        return await MapAsync(resource, ct);
     }
 
     public Task<Result<ResourceDto>> UploadAsync(ResourceUpload request, CancellationToken ct) =>
@@ -191,7 +191,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         }
         var details = await work.Resources.GetWithDetailsAsync(resource.Id, ct);
         logger.LogInformation("Resource {ResourceId} uploaded by {UserId}, {FileSize} bytes", resource.Id, currentUser.UserId, resource.FileSize);
-        return Map(details ?? resource);
+        return await MapAsync(details ?? resource, ct);
     }
 
     public async Task<Result<ResourceDto>> UpdateMetadataAsync(int id, ResourceMetadataUpdate request, CancellationToken ct)
@@ -233,7 +233,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         try { await work.SaveChangesAsync(ct); }
         catch (UniqueConstraintViolationException ex) when (ex.IndexName == "IX_Resources_SubjectId_NormalizedTitle") { return DuplicateTitle(); }
         var details = await work.Resources.GetWithDetailsAsync(id, ct);
-        return Map(details ?? resource);
+        return await MapAsync(details ?? resource, ct);
     }
 
     public async Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct)
@@ -320,8 +320,25 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
 
     private bool IsValidAcademicYear(short year) => year >= 2000 && year <= timeProvider.GetUtcNow().Year + 1;
 
-    private static ResourceDto Map(Resource r) => new(r.Id, r.Title, r.Description, r.Category, r.AcademicYear, r.OriginalFileName, r.FileSize, r.UploadedAt,
-        new ResourceUploaderDto(r.UploadedBy?.Id ?? r.UploadedById, r.UploadedBy?.FullName ?? string.Empty),
-        new ResourceSubjectDto(r.Subject?.Id ?? r.SubjectId, r.Subject?.Code ?? string.Empty, r.Subject?.Name ?? string.Empty), r.ContentType, r.ParentResourceId, r.ExternalUrl, r.ApprovedBy is null ? null : new ResourceUploaderDto(r.ApprovedBy.Id, r.ApprovedBy.FullName));
+    private async Task<IReadOnlyList<ResourceDto>> MapManyAsync(IReadOnlyCollection<Resource> resources, CancellationToken ct)
+    {
+        var userIds = resources.SelectMany(r => new[] { r.UploadedBy?.Id ?? r.UploadedById, r.ApprovedBy?.Id ?? r.ApprovedById })
+            .OfType<string>().Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToArray();
+        var badges = await work.Users.GetPublicAdminBadgesAsync(userIds, ct);
+        return resources.Select(resource => Map(resource, badges)).ToArray();
+    }
+
+    private async Task<ResourceDto> MapAsync(Resource resource, CancellationToken ct) =>
+        (await MapManyAsync([resource], ct))[0];
+
+    private static ResourceDto Map(Resource r, IReadOnlyDictionary<string, string> badges)
+    {
+        var uploaderId = r.UploadedBy?.Id ?? r.UploadedById;
+        var approverId = r.ApprovedBy?.Id ?? r.ApprovedById;
+        return new ResourceDto(r.Id, r.Title, r.Description, r.Category, r.AcademicYear, r.OriginalFileName, r.FileSize, r.UploadedAt,
+            new ResourceUploaderDto(uploaderId, r.UploadedBy?.FullName ?? string.Empty, badges.GetValueOrDefault(uploaderId)),
+            new ResourceSubjectDto(r.Subject?.Id ?? r.SubjectId, r.Subject?.Code ?? string.Empty, r.Subject?.Name ?? string.Empty), r.ContentType, r.ParentResourceId, r.ExternalUrl,
+            r.ApprovedBy is null ? null : new ResourceUploaderDto(approverId!, r.ApprovedBy.FullName, badges.GetValueOrDefault(approverId!)));
+    }
 }
 

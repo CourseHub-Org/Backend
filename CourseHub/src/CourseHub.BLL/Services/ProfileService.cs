@@ -24,15 +24,19 @@ public sealed class ProfileService(UserManager<ApplicationUser> users, IUnitOfWo
         var specialization = profile.Specialization is null
             ? null
             : new SpecializationSummary(profile.Specialization.Id, profile.Specialization.Name, profile.Specialization.Code);
+        var profileUserIds = resources.SelectMany(resource => new[] { resource.UploadedById, resource.ApprovedById })
+            .OfType<string>().Append(userId).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToArray();
+        var adminBadges = await work.Users.GetPublicAdminBadgesAsync(profileUserIds, ct);
+        var adminBadge = adminBadges.GetValueOrDefault(userId);
         var files = resources.Select(resource => new ResourceDto(
             resource.Id, resource.Title, resource.Description, resource.Category, resource.AcademicYear,
             resource.OriginalFileName, resource.FileSize, resource.UploadedAt,
-            new ResourceUploaderDto(resource.UploadedById, resource.UploadedBy.FullName),
+            new ResourceUploaderDto(resource.UploadedById, resource.UploadedBy.FullName, adminBadge),
             new ResourceSubjectDto(resource.Subject.Id, resource.Subject.Code, resource.Subject.Name), resource.ContentType, resource.ParentResourceId, resource.ExternalUrl,
-            resource.ApprovedBy is null ? null : new ResourceUploaderDto(resource.ApprovedBy.Id, resource.ApprovedBy.FullName))).ToArray();
+            resource.ApprovedBy is null ? null : new ResourceUploaderDto(resource.ApprovedBy.Id, resource.ApprovedBy.FullName, adminBadges.GetValueOrDefault(resource.ApprovedBy.Id)))).ToArray();
 
         return new PublicProfileDto(profile.Id, profile.FullName, profile.Email ?? string.Empty, profile.StudentCode,
-            profile.EnrollmentYear, level, specialization, files.Length, files);
+            profile.EnrollmentYear, level, specialization, files.Length, files, adminBadge);
     }
 
     public async Task<Result<UploadQuotaDto>> GetUploadQuotaAsync(string userId, CancellationToken ct)

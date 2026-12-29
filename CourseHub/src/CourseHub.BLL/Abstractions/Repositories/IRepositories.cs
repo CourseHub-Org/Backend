@@ -49,6 +49,7 @@ public interface IUserRepository
     Task<ApplicationUser?> FindByStudentCodeAsync(string code, CancellationToken ct);
     Task<IReadOnlyList<ApplicationUser>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
     Task<IReadOnlyDictionary<string, int>> GetUploadCountsAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
+    Task<IReadOnlyDictionary<string, string>> GetPublicAdminBadgesAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
     Task<int> CountUploadedResourcesAsync(string userId, CancellationToken ct);
     Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct);
     Task<RefreshToken?> FindRefreshTokenByHashAsync(string hash, CancellationToken ct);

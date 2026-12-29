@@ -120,6 +120,18 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
             .GroupBy(x => x.UploadedById).Select(x => new { UserId = x.Key, Count = x.Count() })
             .ToDictionaryAsync(x => x.UserId, x => x.Count, ct);
     }
+    public async Task<IReadOnlyDictionary<string, string>> GetPublicAdminBadgesAsync(IReadOnlyCollection<string> userIds, CancellationToken ct)
+    {
+        if (userIds.Count == 0) return new Dictionary<string, string>();
+        var roles = await Db.UserRoles.AsNoTracking()
+            .Where(link => userIds.Contains(link.UserId))
+            .Join(Db.Roles.AsNoTracking(), link => link.RoleId, role => role.Id, (link, role) => new { link.UserId, role.NormalizedName })
+            .Where(row => row.NormalizedName == "ADMIN" || row.NormalizedName == "COHORTADMIN")
+            .ToListAsync(ct);
+        return roles.GroupBy(row => row.UserId).ToDictionary(
+            group => group.Key,
+            group => group.Any(row => row.NormalizedName == "ADMIN") ? "SuperAdmin" : "CohortAdmin");
+    }
     public Task<int> CountUploadedResourcesAsync(string userId, CancellationToken ct) =>
         Db.Resources.CountAsync(x => x.UploadedById == userId, ct);
     public Task<ApplicationUser?> GetWithSpecializationAsync(string userId, CancellationToken ct) => Db.Users.AsNoTracking().Include(x => x.Specialization).FirstOrDefaultAsync(x => x.Id == userId, ct);
