@@ -43,7 +43,7 @@ public sealed class ResourcesController(IResourceService service, ResourceChange
 
     [AllowAnonymous, HttpGet("{id:int}/download")]
     public async Task<IActionResult> Download(int id, [FromQuery] bool inline = false, CancellationToken ct = default) =>
-        Handle(await service.DownloadAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), download =>
+        Handle(await service.DownloadAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct, inline), download =>
         {
             var canDisplayInline = inline && (string.Equals(download.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase)
                 || download.ContentType.StartsWith("image/", StringComparison.OrdinalIgnoreCase));
@@ -59,6 +59,10 @@ public sealed class ResourcesController(IResourceService service, ResourceChange
     [Authorize, HttpPut("{id:int}")]
     public async Task<IActionResult> UpdateMetadata(int id, [FromBody] ResourceMetadataUpdate request, CancellationToken ct) =>
         Handle(await service.UpdateMetadataAsync(id, request, ct), dto => Envelope(dto));
+
+    [Authorize(Roles = Domain.Constants.Roles.Admin), HttpPut("{id:int}/web-only")]
+    public async Task<IActionResult> SetWebOnly(int id, [FromBody] ResourceWebOnlyUpdate request, CancellationToken ct) =>
+        Handle(await service.SetWebOnlyAsync(id, request.IsWebOnly, ct), dto => Envelope(dto));
 
     public sealed class UploadForm
     {

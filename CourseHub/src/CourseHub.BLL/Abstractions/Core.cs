@@ -52,6 +52,11 @@ public interface IAdminService
     Task<Result> DemoteSystemAdminToCohortAdminAsync(string adminId, CancellationToken ct);
     Task<Result<IReadOnlyList<UserDto>>> ListCohortAdminsAsync(CancellationToken ct);
     Task<Result<IReadOnlyList<ManagedStudentDto>>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
+    Task<Result<IReadOnlyList<UnverifiedAccountDto>>> ListUnverifiedAccountsAsync(CancellationToken ct);
+    Task<Result> VerifyUnverifiedAccountAsync(string userId, CancellationToken ct);
+    Task<Result> DeleteUnverifiedAccountAsync(string userId, CancellationToken ct);
+    Task<Result<IReadOnlyList<BlockedRegistrationEmailDto>>> ListBlockedRegistrationEmailsAsync(CancellationToken ct);
+    Task<Result> ReleaseBlockedRegistrationEmailAsync(string email, CancellationToken ct);
     Task<Result<ManagedStudentDto>> GetStudentAsync(string studentId, CancellationToken ct);
     Task<Result> SetStudentActiveAsync(string studentId, bool isActive, CancellationToken ct);
     Task<Result> SetStudentBanAsync(string studentId, bool isBanned, bool banIp, CancellationToken ct);
@@ -108,6 +113,7 @@ public interface IResourceService
     Task<Result<ResourceDto>> PublishUploadAsync(ResourceUpload request, string authorId, string? approvedById, CancellationToken ct);
     Task<Result<ResourceDto>> PublishDriveLinkAsync(DriveLinkUpload request, string authorId, string? approvedById, CancellationToken ct);
     Task<Result<ResourceDto>> UpdateMetadataAsync(int id, ResourceMetadataUpdate request, CancellationToken ct);
-    Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct);
+    Task<Result<ResourceDto>> SetWebOnlyAsync(int id, bool isWebOnly, CancellationToken ct);
+    Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct, bool inline = false);
     Task<Result> DeleteAsync(int id, CancellationToken ct);
 }

@@ -341,7 +341,15 @@ public sealed class AuthService(
         if (!validation.IsValid) return Error.Validation(Details(validation.Errors));
         var email = request.Email.Trim();
         var user = await users.FindByEmailAsync(email);
-        if (user is null) return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
+        if (user is null)
+        {
+            // OTP-first registrations are stored as pending records until verified.
+            // Give the client a specific recovery path without revealing whether
+            // unrelated email addresses exist in the user table.
+            if (await unitOfWork.PendingRegistrations.FindByEmailAsync(email.ToLowerInvariant(), ct) is not null)
+                return Error.Forbidden("email_not_verified", "Verify your email to finish creating your account.");
+            return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
+        }
         if (!user.IsActive || user.IsBanned) return Error.Forbidden(user.IsBanned ? "account_banned" : ErrorCodes.AccountDisabled, "This account is disabled.");
         var check = await signIn.CheckPasswordSignInAsync(user, request.Password, lockoutOnFailure: true);
         if (check.IsLockedOut) return new Error(ErrorCodes.LockedOut, "Too many failed attempts. Try again later.", ErrorType.Locked);

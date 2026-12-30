@@ -137,6 +137,8 @@ namespace CourseHub.DAL.Migrations
                         .HasFilter("[StudentCode] IS NOT NULL");
 
                     b.ToTable("Users", (string)null);
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.AuditLog", b =>
@@ -384,6 +386,11 @@ namespace CourseHub.DAL.Migrations
                     b.Property<long>("FileSize")
                         .HasColumnType("bigint");
 
+                    b.Property<bool>("IsWebOnly")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("NormalizedTitle")
                         .ValueGeneratedOnAddOrUpdate()
                         .HasMaxLength(200)
@@ -445,6 +452,8 @@ namespace CourseHub.DAL.Migrations
                         {
                             t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam','QuestionBank','SolvedQuestions','Quiz','Assignment','AssignmentSolution','LabSheet','Material')");
                         });
+
+                    b.HasAnnotation("SqlServer:UseSqlOutputClause", false);
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.ResourceAnswer", b =>

@@ -13,6 +13,7 @@ public sealed class Resource
     public string StoredFileName { get; set; } = string.Empty;
     public string ContentType { get; set; } = "application/pdf";
     public string? ExternalUrl { get; set; }
+    public bool IsWebOnly { get; set; }
     public long FileSize { get; set; }
     public string ContentHash { get; set; } = string.Empty;
     public DateTime UploadedAt { get; set; }

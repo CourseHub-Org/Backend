@@ -48,6 +48,7 @@ public interface IUserRepository
     Task<bool> StudentCodeExistsAsync(string code, CancellationToken ct);
     Task<ApplicationUser?> FindByStudentCodeAsync(string code, CancellationToken ct);
     Task<IReadOnlyList<ApplicationUser>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct);
+    Task<IReadOnlyList<ApplicationUser>> ListUnverifiedStudentAccountsAsync(CancellationToken ct);
     Task<IReadOnlyDictionary<string, int>> GetUploadCountsAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
     Task<IReadOnlyDictionary<string, string>> GetPublicAdminBadgesAsync(IReadOnlyCollection<string> userIds, CancellationToken ct);
     Task<int> CountUploadedResourcesAsync(string userId, CancellationToken ct);
@@ -60,6 +61,8 @@ public interface IUserRepository
     Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct);
     Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct);
     Task AddBlacklistedEmailAsync(string normalizedEmail, DateTime blacklistedAtUtc, CancellationToken ct);
+    Task<IReadOnlyList<BlacklistedEmail>> ListBlacklistedEmailsAsync(CancellationToken ct);
+    Task RemoveBlacklistedEmailAsync(string normalizedEmail, CancellationToken ct);
 }
 
 public interface IPendingRegistrationRepository
