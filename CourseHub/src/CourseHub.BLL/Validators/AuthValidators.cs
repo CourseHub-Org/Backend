@@ -22,9 +22,9 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
         RuleFor(x => x.EnrollmentYear).InclusiveBetween((short)2015, (short)timeProvider.GetUtcNow().Year);
         RuleFor(x => x.SpecializationId)
             .Must((request, specializationId) => GetCurrentLevel(request.EnrollmentYear, timeProvider.GetUtcNow().UtcDateTime) <= 2
-                ? specializationId is null
+                ? specializationId is null or > 0
                 : specializationId is > 0)
-            .WithMessage("Students in years 1 and 2 must not select a specialization. A specialization is required in years 3 and 4.");
+            .WithMessage("Choose General for years 1 and 2, and choose a specialization for years 3 and 4.");
     }
 
     private static int GetCurrentLevel(short enrollmentYear, DateTime utcNow)
