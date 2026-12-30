@@ -70,6 +70,7 @@ public sealed class Program
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<ICurrentUser, CourseHub.Services.CurrentUser>();
         builder.Services.AddScoped<CourseHub.Services.ResourceChangeQueue>();
+        builder.Services.AddScoped<CourseHub.Services.ProfileChangeService>();
         builder.Services.AddScoped<CourseHub.Services.NotificationService>();
         builder.Services.AddScoped<CourseHub.Services.AuditLogQueryService>();
         builder.Services.AddScoped<CourseHub.Services.LeaderboardQueryService>();

@@ -103,6 +103,31 @@ public sealed class ResourceChangeRequestConfiguration : IEntityTypeConfiguratio
     }
 }
 
+public sealed class ProfileChangeRequestConfiguration : IEntityTypeConfiguration<ProfileChangeRequest>
+{
+    public void Configure(EntityTypeBuilder<ProfileChangeRequest> b)
+    {
+        b.ToTable("ProfileChangeRequests");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.UserId).HasMaxLength(450).IsRequired();
+        b.Property(x => x.PreviousFullName).HasMaxLength(150).IsRequired();
+        b.Property(x => x.PreviousStudentCode).HasMaxLength(50);
+        b.Property(x => x.RequestedFullName).HasMaxLength(150);
+        b.Property(x => x.RequestedStudentCode).HasMaxLength(50);
+        b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20).IsRequired();
+        b.Property(x => x.ReviewedById).HasMaxLength(450);
+        b.Property(x => x.RejectionReason).HasMaxLength(1000);
+        b.Property(x => x.CreatedAtUtc).HasColumnType("datetime2");
+        b.Property(x => x.ReviewedAtUtc).HasColumnType("datetime2");
+        b.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+        b.HasIndex(x => new { x.UserId, x.CreatedAtUtc });
+        b.HasOne(x => x.User).WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        b.HasOne(x => x.ReviewedBy).WithMany().HasForeignKey(x => x.ReviewedById).OnDelete(DeleteBehavior.NoAction);
+        b.HasOne(x => x.PreviousSpecialization).WithMany().HasForeignKey(x => x.PreviousSpecializationId).OnDelete(DeleteBehavior.NoAction);
+        b.HasOne(x => x.RequestedSpecialization).WithMany().HasForeignKey(x => x.RequestedSpecializationId).OnDelete(DeleteBehavior.NoAction);
+    }
+}
+
 public sealed class ResourceReportConfiguration : IEntityTypeConfiguration<ResourceReport>
 {
     public void Configure(EntityTypeBuilder<ResourceReport> b)

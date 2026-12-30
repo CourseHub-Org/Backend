@@ -1,6 +1,6 @@
 namespace CourseHub.Domain.Entities;
 
-public enum NotificationKind { ResourceRequest, ResourceFeedback, ResourceQuestion, QuestionAnswer, ResourceReport, Release }
+public enum NotificationKind { ResourceRequest, ResourceFeedback, ResourceQuestion, QuestionAnswer, ResourceReport, Release, ProfileChange }
 
 public sealed class Notification
 {
