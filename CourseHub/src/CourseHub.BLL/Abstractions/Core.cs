@@ -45,6 +45,7 @@ public interface IEmailSender
 public interface IAdminService
 {
     Task<Result<UserDto>> CreateCohortAdminAsync(CreateCohortAdminRequest request, CancellationToken ct);
+    Task<Result<ManagedStudentDto>> CreateVerifiedStudentAsync(CreateVerifiedStudentRequest request, CancellationToken ct);
     Task<Result<UserDto>> PromoteStudentToCohortAdminAsync(PromoteCohortAdminRequest request, CancellationToken ct);
     Task<Result> DemoteCohortAdminAsync(string adminId, CancellationToken ct);
     Task<Result> PromoteCohortAdminToSystemAdminAsync(string adminId, CancellationToken ct);

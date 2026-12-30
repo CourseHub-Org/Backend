@@ -35,6 +35,10 @@ public sealed class AdminController(IAdminService service) : ApiControllerBase
     public async Task<IActionResult> DemoteSystemAdminToCohortAdmin(string adminId, CancellationToken ct) =>
         Handle(await service.DemoteSystemAdminToCohortAdminAsync(adminId, ct));
 
+    [HttpPost("students"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> CreateVerifiedStudent(CreateVerifiedStudentRequest request, CancellationToken ct) =>
+        Handle(await service.CreateVerifiedStudentAsync(request, ct), student => Envelope(student, StatusCodes.Status201Created));
+
     [HttpGet("students")]
     public async Task<IActionResult> Students([FromQuery] short? enrollmentYear, CancellationToken ct) =>
         Handle(await service.ListStudentsAsync(enrollmentYear, ct), students => Envelope(students));
