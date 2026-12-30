@@ -122,7 +122,8 @@ public sealed class AuthService(
     {
         if (!System.Text.RegularExpressions.Regex.IsMatch(request.Password ?? string.Empty, "\\A[A-Za-z]", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
             return Error.Validation(new Dictionary<string, string[]> { ["password"] = ["The password must start with an English letter."] });
-        if (request.Code is null || request.Code.Length != 6 || request.Code.Any(character => !char.IsAsciiDigit(character)))
+        var code = (request.Code ?? string.Empty).Trim();
+        if (code.Length != 6 || code.Any(character => !char.IsAsciiDigit(character)))
             return Error.Validation(new Dictionary<string, string[]> { ["code"] = ["Enter the 6-digit verification code."] });
         var email = request.Email.Trim().ToLowerInvariant();
         if (!GmailAddress.IsValid(email))
@@ -141,7 +142,7 @@ public sealed class AuthService(
         if (pending.VerificationCodeExpiresAtUtc <= timeProvider.GetUtcNow().UtcDateTime)
             return Error.Unauthorized("registration_otp_expired", "The verification code expired. Request a new code.");
 
-        var expectedHash = HashRegistrationCode(email, request.Code.Trim());
+        var expectedHash = HashRegistrationCode(email, code);
         if (!FixedTimeEquals(pending.VerificationCodeHash, expectedHash))
         {
             pending.VerificationAttempts += 1;
