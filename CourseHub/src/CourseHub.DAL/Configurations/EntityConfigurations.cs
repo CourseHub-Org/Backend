@@ -191,6 +191,10 @@ public sealed class ApplicationUserConfiguration : IEntityTypeConfiguration<Appl
 {
     public void Configure(EntityTypeBuilder<ApplicationUser> b)
     {
+        b.ToTable("Users", t =>
+            // Users has an AFTER INSERT trigger (TR_Users_CreateUploadQuota). SQL Server
+            // rejects OUTPUT without INTO on tables with enabled triggers (error 334).
+            t.UseSqlOutputClause(false));
         b.Property(x => x.FullName).HasMaxLength(150).IsRequired();
         b.Property(x => x.StudentCode).HasMaxLength(50);
         b.Property(x => x.CreatedAt).HasColumnType("datetime2");
