@@ -43,6 +43,26 @@ public sealed class AdminController(IAdminService service) : ApiControllerBase
     public async Task<IActionResult> Students([FromQuery] short? enrollmentYear, CancellationToken ct) =>
         Handle(await service.ListStudentsAsync(enrollmentYear, ct), students => Envelope(students));
 
+    [HttpGet("unverified-accounts"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> UnverifiedAccounts(CancellationToken ct) =>
+        Handle(await service.ListUnverifiedAccountsAsync(ct), accounts => Envelope(accounts));
+
+    [HttpPost("unverified-accounts/{userId}/verify"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> VerifyUnverifiedAccount(string userId, CancellationToken ct) =>
+        Handle(await service.VerifyUnverifiedAccountAsync(userId, ct));
+
+    [HttpDelete("unverified-accounts/{userId}"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> DeleteUnverifiedAccount(string userId, CancellationToken ct) =>
+        Handle(await service.DeleteUnverifiedAccountAsync(userId, ct));
+
+    [HttpGet("blocked-registration-emails"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> BlockedRegistrationEmails(CancellationToken ct) =>
+        Handle(await service.ListBlockedRegistrationEmailsAsync(ct), emails => Envelope(emails));
+
+    [HttpPost("blocked-registration-emails/release"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> ReleaseBlockedRegistrationEmail([FromBody] ReleaseBlockedRegistrationEmailRequest request, CancellationToken ct) =>
+        Handle(await service.ReleaseBlockedRegistrationEmailAsync(request.Email, ct));
+
     [HttpGet("students/{studentId}")]
     public async Task<IActionResult> Student(string studentId, CancellationToken ct) =>
         Handle(await service.GetStudentAsync(studentId, ct), student => Envelope(student));

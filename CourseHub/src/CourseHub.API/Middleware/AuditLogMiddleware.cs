@@ -108,9 +108,15 @@ public sealed class AuditLogMiddleware(RequestDelegate next)
     {
         const string resources = "/api/resources/";
         const string subjects = "/api/subjects/";
-        return (route.StartsWith(resources, StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(route[resources.Length..], out _))
-            || (route.StartsWith(subjects, StringComparison.OrdinalIgnoreCase)
-                && int.TryParse(route[subjects.Length..], out _));
+        if (route.StartsWith(resources, StringComparison.OrdinalIgnoreCase))
+        {
+            var resourceRoute = route[resources.Length..];
+            if (int.TryParse(resourceRoute, out _)) return true;
+            const string webOnlySuffix = "/web-only";
+            return resourceRoute.EndsWith(webOnlySuffix, StringComparison.OrdinalIgnoreCase)
+                && int.TryParse(resourceRoute[..^webOnlySuffix.Length], out _);
+        }
+        return route.StartsWith(subjects, StringComparison.OrdinalIgnoreCase)
+            && int.TryParse(route[subjects.Length..], out _);
     }
 }

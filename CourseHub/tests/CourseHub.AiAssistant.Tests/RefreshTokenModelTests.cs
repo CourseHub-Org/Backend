@@ -18,7 +18,7 @@ public sealed class RefreshTokenModelTests
         var entity = db.Model.FindEntityType(typeof(RefreshToken));
         Assert.NotNull(entity);
         Assert.Equal("RefreshTokens", entity.GetTableName());
-        Assert.Equal(nameof(RefreshToken.UserId), Assert.Single(entity.FindPrimaryKey()!.Properties).Name);
+        Assert.Equal(nameof(RefreshToken.Id), Assert.Single(entity.FindPrimaryKey()!.Properties).Name);
 
         var currentHashIndex = Assert.Single(entity.GetIndexes(), index => index.Properties.SingleOrDefault()?.Name == nameof(RefreshToken.TokenHash));
         var previousHashIndex = Assert.Single(entity.GetIndexes(), index => index.Properties.SingleOrDefault()?.Name == nameof(RefreshToken.PreviousTokenHash));
