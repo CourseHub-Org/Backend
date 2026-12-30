@@ -4,6 +4,9 @@ public sealed record RegisterRequest(string FullName, string Email, string Passw
 public sealed record RegistrationEmailCodeRequest(string Email, string Code, string Password);
 public sealed record RegistrationEmailRequest(string Email);
 public sealed record RegistrationEmailCodeResponse(string Email, int ExpiresInSeconds);
+public sealed record ForgotPasswordRequest(string Email);
+public sealed record ResetPasswordRequest(string Email, string Code, string NewPassword);
+public sealed record PasswordResetCodeResponse(string Email, int ExpiresInSeconds);
 public sealed record LoginRequest(string Email, string Password);
 public sealed record GoogleIdentity(string Subject, string Email, string FullName);
 public sealed record GoogleSignInRequest(string IdToken);
