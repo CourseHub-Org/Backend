@@ -68,7 +68,8 @@ public sealed class AuthService(
             if (request.SpecializationId is null)
                 return Error.Validation(new Dictionary<string, string[]> { ["specializationId"] = ["Choose a specialization for years 3 and 4."] });
             specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId.Value, ct);
-            if (specialization is null || !specialization.IsActive || string.Equals(specialization.Code, "GEN", StringComparison.OrdinalIgnoreCase))
+            if (specialization is null || !specialization.IsActive ||
+                (GetCurrentLevel(request.EnrollmentYear) >= 4 && string.Equals(specialization.Code, "GEN", StringComparison.OrdinalIgnoreCase)))
                 return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for years 3 and 4.");
         }
 
@@ -447,7 +448,8 @@ public sealed class AuthService(
             if (request.SpecializationId is null)
                 return Error.Validation(new Dictionary<string, string[]> { ["specializationId"] = ["Choose a specialization for years 3 and 4."] });
             specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId.Value, ct);
-            if (specialization is null || !specialization.IsActive || string.Equals(specialization.Code, "GEN", StringComparison.OrdinalIgnoreCase))
+            if (specialization is null || !specialization.IsActive ||
+                (GetCurrentLevel(request.EnrollmentYear) >= 4 && string.Equals(specialization.Code, "GEN", StringComparison.OrdinalIgnoreCase)))
                 return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for years 3 and 4.");
         }
 
