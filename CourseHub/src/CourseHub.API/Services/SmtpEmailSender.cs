@@ -21,6 +21,8 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
 
         var port = int.TryParse(configuration["Email:Port"], out var configuredPort) ? configuredPort : 587;
         var enableSsl = !bool.TryParse(configuration["Email:EnableSsl"], out var configuredSsl) || configuredSsl;
+        var websiteUrl = configuration["Email:WebsiteUrl"] ?? "https://coursehub-org.github.io/Frontend/";
+        var verificationUrl = $"{websiteUrl.TrimEnd('/')}/?verifyEmail={Uri.EscapeDataString(email)}#auth";
 
         using var message = new MailMessage
         {
@@ -31,7 +33,7 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
             IsBodyHtml = true,
             Body = CourseHubEmailTemplate.Render(fullName, "تأكيد البريد الإلكتروني",
                 "استخدم رمز التأكيد التالي لإكمال إنشاء حسابك. الرمز صالح لمدة 10 دقائق. إذا لم تطلب إنشاء حساب، يمكنك تجاهل الرسالة.",
-                configuration["Email:WebsiteUrl"] ?? "https://coursehub-org.github.io/Frontend/", code: code)
+                websiteUrl, actionText: "فتح صفحة تأكيد البريد", actionUrl: verificationUrl, code: code)
         };
         message.To.Add(new MailAddress(email));
 

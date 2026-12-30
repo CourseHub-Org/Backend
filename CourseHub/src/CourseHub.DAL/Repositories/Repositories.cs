@@ -113,6 +113,12 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
         if (enrollmentYear.HasValue) query = query.Where(x => x.EnrollmentYear == enrollmentYear.Value);
         return await query.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).ToListAsync(ct);
     }
+    public async Task<IReadOnlyList<ApplicationUser>> ListUnverifiedStudentAccountsAsync(CancellationToken ct) =>
+        await Db.Users.AsNoTracking()
+            .Where(user => !user.EmailConfirmed && user.StudentCode != null)
+            .OrderByDescending(user => user.CreatedAt)
+            .Take(500)
+            .ToListAsync(ct);
     public async Task<IReadOnlyDictionary<string, int>> GetUploadCountsAsync(IReadOnlyCollection<string> userIds, CancellationToken ct)
     {
         if (userIds.Count == 0) return new Dictionary<string, int>();
@@ -192,7 +198,10 @@ public sealed class PendingRegistrationRepository(AppDbContext db) : IPendingReg
     public void Remove(PendingRegistration registration) => db.PendingRegistrations.Remove(registration);
 
     public async Task RemoveExpiredAsync(DateTime nowUtc, CancellationToken ct) =>
-        await db.PendingRegistrations.Where(x => x.VerificationCodeExpiresAtUtc <= nowUtc).ExecuteDeleteAsync(ct);
+        // Keep the registration details after an OTP expires so the user can request
+        // a fresh code from the recovery link. Discard abandoned registrations after
+        // seven days instead of deleting them when the ten-minute code expires.
+        await db.PendingRegistrations.Where(x => x.CreatedAtUtc <= nowUtc.AddDays(-7)).ExecuteDeleteAsync(ct);
 }
 
 

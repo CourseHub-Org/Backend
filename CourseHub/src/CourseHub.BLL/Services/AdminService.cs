@@ -338,6 +338,50 @@ public sealed class AdminService(
         return Result<IReadOnlyList<ManagedStudentDto>>.Success(result);
     }
 
+    public async Task<Result<IReadOnlyList<UnverifiedAccountDto>>> ListUnverifiedAccountsAsync(CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        var rows = await work.Users.ListUnverifiedStudentAccountsAsync(ct);
+        IReadOnlyList<UnverifiedAccountDto> result = rows.Select(user => new UnverifiedAccountDto(
+            user.Id, user.FullName, user.Email ?? string.Empty, user.StudentCode, user.EnrollmentYear,
+            user.CreatedAt, user.PasswordHash is not null, user.IsBanned)).ToArray();
+        return Result<IReadOnlyList<UnverifiedAccountDto>>.Success(result);
+    }
+
+    public async Task<Result> VerifyUnverifiedAccountAsync(string userId, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        var user = await users.FindByIdAsync(userId);
+        if (user is null || user.EmailConfirmed || string.IsNullOrWhiteSpace(user.StudentCode))
+            return Error.NotFound(ErrorCodes.NotFound, "The unverified student account was not found.");
+        await using var transaction = await work.BeginTransactionAsync(ct);
+        user.EmailConfirmed = true;
+        var updated = await users.UpdateAsync(user);
+        if (!updated.Succeeded) return Error.Unexpected();
+        if (!await users.IsInRoleAsync(user, Roles.Student))
+        {
+            var assigned = await users.AddToRoleAsync(user, Roles.Student);
+            if (!assigned.Succeeded) return Error.Unexpected();
+        }
+        await transaction.CommitAsync(ct);
+        return Result.Success();
+    }
+
+    public async Task<Result> DeleteUnverifiedAccountAsync(string userId, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        var user = await users.FindByIdAsync(userId);
+        if (user is null || user.EmailConfirmed || string.IsNullOrWhiteSpace(user.StudentCode))
+            return Error.NotFound(ErrorCodes.NotFound, "The unverified student account was not found.");
+        await using var transaction = await work.BeginTransactionAsync(ct);
+        if (user.IsBanned && !string.IsNullOrWhiteSpace(user.Email))
+            await work.Users.AddBlacklistedEmailAsync(user.Email.Trim().ToUpperInvariant(), timeProvider.GetUtcNow().UtcDateTime, ct);
+        var deleted = await users.DeleteAsync(user);
+        if (!deleted.Succeeded) return Error.Unexpected();
+        await transaction.CommitAsync(ct);
+        return Result.Success();
+    }
+
     public async Task<Result<ManagedStudentDto>> GetStudentAsync(string studentId, CancellationToken ct)
     {
         if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
@@ -407,7 +451,7 @@ public sealed class AdminService(
         {
             await work.Resources.DetachChildrenAsync(resources.Select(resource => resource.Id).ToArray(), ct);
             await work.SaveChangesAsync(ct);
-            if (!string.IsNullOrWhiteSpace(student.Email))
+            if (student.IsBanned && !string.IsNullOrWhiteSpace(student.Email))
                 await work.Users.AddBlacklistedEmailAsync(student.Email.Trim().ToUpperInvariant(), timeProvider.GetUtcNow().UtcDateTime, ct);
             foreach (var resource in resources) work.Resources.Remove(resource);
             var deleted = await users.DeleteAsync(student);

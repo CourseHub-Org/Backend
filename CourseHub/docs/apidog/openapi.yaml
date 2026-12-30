@@ -90,7 +90,7 @@ paths:
     post:
       tags: [Authentication]
       summary: Start student registration and send an email code
-      description: Public. Stores temporary registration details without creating a User or Student role, then sends a 6-digit verification code. The code expires after 10 minutes. A User and Student role are created only after the code and password are validated.
+      description: Public. Stores temporary registration details without creating a User or Student role, then sends a 6-digit verification code and a link to the email verification page. The code expires after 10 minutes; pending registration details remain available for resending a code for up to seven days. A User and Student role are created only after the code and password are validated.
       security: []
       requestBody:
         required: true
@@ -145,6 +145,7 @@ paths:
           content: { application/json: { schema: { $ref: '#/components/schemas/ApiResponseAuth' } } }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { description: Email is not confirmed or the email has a pending OTP registration; response code is email_not_verified }
         '429': { $ref: '#/components/responses/RateLimited' }
   /api/auth/refresh:
     post:
@@ -226,6 +227,40 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { description: Student not found or outside the administrator's scope }
+  /api/admin/unverified-accounts:
+    get:
+      tags: [Administration]
+      summary: List student accounts with unconfirmed email addresses
+      description: System Admin only. Returns up to 500 unverified student accounts.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Unverified account list }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/admin/unverified-accounts/{userId}/verify:
+    post:
+      tags: [Administration]
+      summary: Confirm a student's email manually
+      description: System Admin only. Confirms the account and assigns the Student role if needed.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: userId, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Account confirmed }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Unverified student account not found }
+  /api/admin/unverified-accounts/{userId}:
+    delete:
+      tags: [Administration]
+      summary: Delete an unverified student account
+      description: System Admin only. Does not blacklist the email, so the student can register again.
+      security: [{ bearerAuth: [] }]
+      parameters: [{ name: userId, in: path, required: true, schema: { type: string } }]
+      responses:
+        '200': { description: Account deleted }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { description: Unverified student account not found }
   /api/admin/cohort-admins/promote:
     post:
       tags: [Administration]
