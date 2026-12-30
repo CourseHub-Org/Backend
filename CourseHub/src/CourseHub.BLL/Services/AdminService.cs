@@ -400,9 +400,10 @@ public sealed class AdminService(
     public async Task<Result> ReleaseBlockedRegistrationEmailAsync(string email, CancellationToken ct)
     {
         if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
-        var normalizedEmail = email?.Trim().ToUpperInvariant() ?? string.Empty;
-        if (!new EmailAddressAttribute().IsValid(normalizedEmail) || !GmailAddress.IsValid(normalizedEmail))
-            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Enter a valid Gmail address."] });
+        var trimmedEmail = email?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(trimmedEmail) || trimmedEmail.Length > 254)
+            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Select an email from the blocked registration list."] });
+        var normalizedEmail = trimmedEmail.ToUpperInvariant();
         await work.Users.RemoveBlacklistedEmailAsync(normalizedEmail, ct);
         return Result.Success();
     }

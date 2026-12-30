@@ -60,7 +60,7 @@ public sealed class AdminController(IAdminService service) : ApiControllerBase
         Handle(await service.ListBlockedRegistrationEmailsAsync(ct), emails => Envelope(emails));
 
     [HttpPost("blocked-registration-emails/release"), Authorize(Policy = "AdminOnly")]
-    public async Task<IActionResult> ReleaseBlockedRegistrationEmail(ReleaseBlockedRegistrationEmailRequest request, CancellationToken ct) =>
+    public async Task<IActionResult> ReleaseBlockedRegistrationEmail([FromBody] ReleaseBlockedRegistrationEmailRequest request, CancellationToken ct) =>
         Handle(await service.ReleaseBlockedRegistrationEmailAsync(request.Email, ct));
 
     [HttpGet("students/{studentId}")]
