@@ -41,7 +41,7 @@ public sealed class ResourcesController(IResourceService service, ResourceChange
         return Handle(await changes.UploadAsync(request, ct), dto => Envelope(dto, dto.Status == "Approved" ? StatusCodes.Status201Created : StatusCodes.Status202Accepted));
     }
 
-    [AllowAnonymous, HttpGet("{id:int}/download")]
+    [Authorize, HttpGet("{id:int}/download")]
     public async Task<IActionResult> Download(int id, [FromQuery] bool inline = false, CancellationToken ct = default) =>
         Handle(await service.DownloadAsync(id, User.IsInRole(Domain.Constants.Roles.Admin), ct), download =>
         {
