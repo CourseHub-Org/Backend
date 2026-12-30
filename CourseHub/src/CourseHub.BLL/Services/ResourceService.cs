@@ -203,6 +203,9 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         var resource = await work.Resources.GetTrackedAsync(id, ct);
         if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
         if (!await CanManageAsync(resource, ct)) return Error.Forbidden();
+        if (request.IsWebOnly.HasValue && !currentUser.IsAdmin) return Error.Forbidden();
+        if (request.IsWebOnly == true && resource.ExternalUrl is not null)
+            return Error.Validation(new Dictionary<string, string[]> { ["isWebOnly"] = ["Web-only access is not supported for Google Drive links."] });
         if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin && request.SubjectId != resource.SubjectId) return Error.Forbidden();
         if (resource.ParentResourceId.HasValue && request.SubjectId != resource.SubjectId)
             return Error.Validation(new Dictionary<string, string[]> { ["subjectId"] = ["A related file must stay in its parent resource's subject."] });
@@ -230,6 +233,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         resource.Category = request.Category;
         resource.AcademicYear = request.AcademicYear;
         resource.SubjectId = request.SubjectId;
+        if (request.IsWebOnly.HasValue) resource.IsWebOnly = request.IsWebOnly.Value;
         try { await work.SaveChangesAsync(ct); }
         catch (UniqueConstraintViolationException ex) when (ex.IndexName == "IX_Resources_SubjectId_NormalizedTitle") { return DuplicateTitle(); }
         var details = await work.Resources.GetWithDetailsAsync(id, ct);
