@@ -58,7 +58,7 @@ public sealed class Program
         catch (Exception ex) { Console.Error.WriteLine($"Storage startup check failed: {ex.GetType().Name}"); }
         builder.Host.UseSerilog((context, services, logger) => logger
             .ReadFrom.Configuration(context.Configuration).ReadFrom.Services(services).Enrich.FromLogContext()
-            .MinimumLevel.Is(Serilog.Events.LogEventLevel.Fatal)
+            .MinimumLevel.Is(Serilog.Events.LogEventLevel.Error)
             .WriteTo.Console()
             // اللوجات المهمة بس، وامسح القديم بعد ٣ أيام.
             .WriteTo.File("logs/log-.txt", rollingInterval: RollingInterval.Day, retainedFileCountLimit: null, retainedFileTimeLimit: TimeSpan.FromDays(3), fileSizeLimitBytes: 10 * 1024 * 1024, rollOnFileSizeLimit: true));

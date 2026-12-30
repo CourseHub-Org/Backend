@@ -56,6 +56,7 @@ public sealed class AdminService(
         {
             UserName = email,
             Email = email,
+            EmailConfirmed = true,
             FullName = request.FullName.Trim(),
             StudentCode = request.StudentCode,
             EnrollmentYear = request.EnrollmentYear,
@@ -75,6 +76,76 @@ public sealed class AdminService(
         }
 
         return ToDto(user, Roles.CohortAdmin, specialization);
+    }
+
+    public async Task<Result<ManagedStudentDto>> CreateVerifiedStudentAsync(CreateVerifiedStudentRequest request, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(request.FullName) || request.FullName.Trim().Length is < 3 or > 150)
+            errors["fullName"] = ["Full name must be between 3 and 150 characters."];
+        var email = request.Email?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(email) || !new EmailAddressAttribute().IsValid(email) || !GmailAddress.IsValid(email))
+            errors["email"] = ["A valid Gmail address ending with @gmail.com is required."];
+        else if (await work.Users.IsEmailBlacklistedAsync(email.ToUpperInvariant(), ct))
+            errors["email"] = ["This email is blocked from creating accounts."];
+        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8)
+            errors["password"] = ["Password must contain at least 8 characters."];
+        else if (!System.Text.RegularExpressions.Regex.IsMatch(request.Password, "\\A[A-Za-z]", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+            errors["password"] = ["The password must start with an English letter."];
+        if (string.IsNullOrWhiteSpace(request.StudentCode) || !System.Text.RegularExpressions.Regex.IsMatch(request.StudentCode, @"^\d{8}$"))
+            errors["studentCode"] = ["Student code must be exactly 8 digits."];
+        if (request.EnrollmentYear is < 2015 || request.EnrollmentYear > timeProvider.GetUtcNow().Year)
+            errors["enrollmentYear"] = ["Enrollment year is outside the accepted range."];
+        else if (request.StudentCode is { Length: 8 } && !request.StudentCode.StartsWith((request.EnrollmentYear % 100).ToString("D2", System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal))
+            errors["studentCode"] = ["The first two student code digits must match the last two digits of the enrollment year."];
+        if (errors.Count > 0) return Error.Validation(errors);
+
+        var now = timeProvider.GetUtcNow();
+        var currentAcademicYear = now.Month >= 9 ? now.Year : now.Year - 1;
+        var level = Math.Clamp(currentAcademicYear - request.EnrollmentYear + 1, 1, 4);
+        Specialization? specialization = null;
+        if (level >= 3)
+        {
+            if (request.SpecializationId is null or <= 0)
+                return Error.Validation(new Dictionary<string, string[]> { ["specializationId"] = ["Choose a specialization for years 3 and 4."] });
+            specialization = await work.Specializations.GetByIdAsync(request.SpecializationId.Value, ct);
+            if (specialization is null || !specialization.IsActive || string.Equals(specialization.Code, "GEN", StringComparison.OrdinalIgnoreCase))
+                return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for years 3 and 4.");
+        }
+
+        if (await users.FindByEmailAsync(email) is not null)
+            return Error.Conflict(ErrorCodes.EmailTaken, "An account with this email already exists.");
+        if (await work.Users.StudentCodeExistsAsync(request.StudentCode, ct))
+            return Error.Conflict(ErrorCodes.StudentCodeTaken, "A student with this code already exists.");
+
+        var user = new ApplicationUser
+        {
+            UserName = email,
+            Email = email,
+            EmailConfirmed = true,
+            FullName = request.FullName.Trim(),
+            StudentCode = request.StudentCode.Trim(),
+            EnrollmentYear = request.EnrollmentYear,
+            SpecializationId = specialization?.Id,
+            IsActive = true,
+            CreatedAt = now.UtcDateTime
+        };
+        var created = await users.CreateAsync(user, request.Password);
+        if (!created.Succeeded)
+            return Error.Validation(created.Errors.GroupBy(x => x.Code).ToDictionary(g => g.Key, g => g.Select(x => x.Description).ToArray()));
+
+        var assigned = await users.AddToRoleAsync(user, Roles.Student);
+        if (!assigned.Succeeded)
+        {
+            await users.DeleteAsync(user);
+            return Error.Unexpected();
+        }
+
+        var spec = specialization is null ? null : new SpecializationSummary(specialization.Id, specialization.Name, specialization.Code);
+        return Result<ManagedStudentDto>.Success(new ManagedStudentDto(
+            user.Id, user.FullName, user.Email ?? string.Empty, user.StudentCode ?? string.Empty,
+            user.EnrollmentYear ?? 0, level, user.IsActive, 0, spec, user.IsBanned, user.IsIpBanned, false, null));
     }
 
     public async Task<Result<UserDto>> PromoteStudentToCohortAdminAsync(PromoteCohortAdminRequest request, CancellationToken ct)
@@ -124,6 +195,11 @@ public sealed class AdminService(
         {
             if (addedStudentRole) await users.RemoveFromRoleAsync(admin, Roles.Student);
             return Error.Unexpected();
+        }
+        if (!admin.EmailConfirmed)
+        {
+            admin.EmailConfirmed = true;
+            if (!(await users.UpdateAsync(admin)).Succeeded) return Error.Unexpected();
         }
         if (!await RevokeSessionsAsync(admin, ct)) return Error.Unexpected();
         return Result.Success();
