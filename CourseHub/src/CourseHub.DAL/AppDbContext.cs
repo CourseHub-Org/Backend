@@ -17,6 +17,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<ResourceQuestion> ResourceQuestions => Set<ResourceQuestion>();
     public DbSet<ResourceAnswer> ResourceAnswers => Set<ResourceAnswer>();
     public DbSet<ResourceChangeRequest> ResourceChangeRequests => Set<ResourceChangeRequest>();
+    public DbSet<ProfileChangeRequest> ProfileChangeRequests => Set<ProfileChangeRequest>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
     public DbSet<Notification> Notifications => Set<Notification>();
     public DbSet<BlacklistedEmail> BlacklistedEmails => Set<BlacklistedEmail>();

@@ -59,6 +59,50 @@ public sealed class NotificationService(AppDbContext db, INotificationEmailQueue
         return (sendInApp ? recipients.Count : emailRecipients.Length, sendEmail ? emailRecipients.Length : 0);
     }
 
+    public sealed record TargetedSendResult(bool Found, bool Active, bool EmailConfirmed, int RecipientCount, int EmailQueuedCount, string? RecipientName);
+
+    public async Task<TargetedSendResult> SendToEmailAsync(string email, string delivery, string title, string message, string? link, CancellationToken ct)
+    {
+        var normalized = email.Trim().ToUpperInvariant();
+        var user = await db.Users.AsNoTracking()
+            .Where(x => x.NormalizedEmail == normalized)
+            .Select(x => new { x.Id, x.Email, x.FullName, x.EmailConfirmed, x.IsActive, x.IsBanned })
+            .SingleOrDefaultAsync(ct);
+        if (user is null) return new(false, false, false, 0, 0, null);
+        if (!user.IsActive || user.IsBanned) return new(true, false, user.EmailConfirmed, 0, 0, user.FullName);
+
+        var sendInApp = delivery is "notification" or "both";
+        var sendEmail = delivery is "email" or "both";
+        var canEmail = sendEmail && user.EmailConfirmed && !string.IsNullOrWhiteSpace(user.Email);
+
+        if (delivery == "email" && !canEmail)
+            return new(true, true, user.EmailConfirmed, 0, 0, user.FullName);
+
+        Notification? notification = null;
+        if (sendInApp)
+        {
+            notification = new Notification
+            {
+                RecipientId = user.Id,
+                Kind = NotificationKind.Release,
+                Title = title,
+                Message = message,
+                Link = link,
+                CreatedAtUtc = DateTime.UtcNow
+            };
+            db.Notifications.Add(notification);
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (canEmail)
+        {
+            if (notification is not null) emailQueue.Enqueue(notification.Id);
+            else emailQueue.EnqueueEmail(user.Email!, user.FullName, title, message, link);
+        }
+
+        return new(true, true, user.EmailConfirmed, sendInApp ? 1 : (canEmail ? 1 : 0), canEmail ? 1 : 0, user.FullName);
+    }
+
     public async Task NotifyReviewersAsync(int subjectId, string? actorId, NotificationKind kind,
         string title, string message, string? link, CancellationToken ct)
     {

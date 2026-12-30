@@ -305,6 +305,76 @@ namespace CourseHub.DAL.Migrations
                     b.ToTable("PendingRegistrations", (string)null);
                 });
 
+            modelBuilder.Entity("CourseHub.Domain.Entities.ProfileChangeRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("PreviousFullName")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int?>("PreviousSpecializationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PreviousStudentCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("RequestedFullName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<int?>("RequestedSpecializationId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("RequestedStudentCode")
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime?>("ReviewedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("ReviewedById")
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("UserId")
+                        .IsRequired()
+                        .HasMaxLength(450)
+                        .HasColumnType("nvarchar(450)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PreviousSpecializationId");
+
+                    b.HasIndex("RequestedSpecializationId");
+
+                    b.HasIndex("ReviewedById");
+
+                    b.HasIndex("Status", "CreatedAtUtc");
+
+                    b.HasIndex("UserId", "CreatedAtUtc");
+
+                    b.ToTable("ProfileChangeRequests", (string)null);
+                });
+
             modelBuilder.Entity("CourseHub.Domain.Entities.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1084,6 +1154,38 @@ namespace CourseHub.DAL.Migrations
                     b.Navigation("Author");
 
                     b.Navigation("Question");
+                });
+
+            modelBuilder.Entity("CourseHub.Domain.Entities.ProfileChangeRequest", b =>
+                {
+                    b.HasOne("CourseHub.Domain.Entities.Specialization", "PreviousSpecialization")
+                        .WithMany()
+                        .HasForeignKey("PreviousSpecializationId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CourseHub.Domain.Entities.Specialization", "RequestedSpecialization")
+                        .WithMany()
+                        .HasForeignKey("RequestedSpecializationId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "ReviewedBy")
+                        .WithMany()
+                        .HasForeignKey("ReviewedById")
+                        .OnDelete(DeleteBehavior.NoAction);
+
+                    b.HasOne("CourseHub.Domain.Entities.ApplicationUser", "User")
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("PreviousSpecialization");
+
+                    b.Navigation("RequestedSpecialization");
+
+                    b.Navigation("ReviewedBy");
+
+                    b.Navigation("User");
                 });
 
             modelBuilder.Entity("CourseHub.Domain.Entities.ResourceChangeRequest", b =>
