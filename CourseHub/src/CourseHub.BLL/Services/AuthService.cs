@@ -29,8 +29,11 @@ public sealed class AuthService(
 {
     private const string TokenProvider = "CourseHub";
     private const string RegistrationOtpTokenName = "registrationOtp";
+    private const string PasswordResetOtpTokenName = "passwordResetOtp";
     private const int RegistrationOtpLifetimeSeconds = 600;
     private const int RegistrationOtpMaxAttempts = 5;
+    private const int PasswordResetOtpLifetimeSeconds = 600;
+    private const int PasswordResetOtpMaxAttempts = 5;
     private static readonly TimeSpan ConcurrentRefreshGracePeriod = TimeSpan.FromSeconds(60);
 
     public async Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, string? ip, CancellationToken ct)
@@ -207,6 +210,112 @@ public sealed class AuthService(
         var key = Encoding.UTF8.GetBytes(jwt.Value.Key);
         var payload = Encoding.UTF8.GetBytes($"{email}:{code}");
         return Convert.ToHexString(HMACSHA256.HashData(key, payload));
+    }
+
+    private string HashPasswordResetCode(string email, string userId, string code)
+    {
+        var key = Encoding.UTF8.GetBytes(jwt.Value.Key);
+        var payload = Encoding.UTF8.GetBytes($"reset:{email}:{userId}:{code}");
+        return Convert.ToHexString(HMACSHA256.HashData(key, payload));
+    }
+
+    public async Task<Result<PasswordResetCodeResponse>> ForgotPasswordAsync(ForgotPasswordRequest request, string? ip, CancellationToken ct)
+    {
+        var normalizedIp = NormalizeIp(ip);
+        if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
+            return Error.Forbidden("ip_banned", "Password reset is unavailable from this network.");
+        var email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 254 || !System.Net.Mail.MailAddress.TryCreate(email, out _))
+            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Enter a valid email address."] });
+
+        var user = await users.FindByEmailAsync(email);
+        // Avoid revealing whether an account exists for this email.
+        if (user is null || !user.IsActive || user.IsBanned || !user.EmailConfirmed)
+            return new PasswordResetCodeResponse(email, PasswordResetOtpLifetimeSeconds);
+
+        var code = RandomNumberGenerator.GetInt32(0, 1_000_000).ToString("D6");
+        var expiresAt = timeProvider.GetUtcNow().AddSeconds(PasswordResetOtpLifetimeSeconds).UtcDateTime;
+        var tokenValue = $"{HashPasswordResetCode(email, user.Id, code)}|{expiresAt.Ticks}|0";
+        var saved = await users.SetAuthenticationTokenAsync(user, TokenProvider, PasswordResetOtpTokenName, tokenValue);
+        if (!saved.Succeeded) return Error.Unexpected();
+
+        try
+        {
+            await emailSender.SendPasswordResetCodeAsync(user.Email!, user.FullName, code, ct);
+            return new PasswordResetCodeResponse(email, PasswordResetOtpLifetimeSeconds);
+        }
+        catch (Exception ex)
+        {
+            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, PasswordResetOtpTokenName);
+            logger.LogError("Password reset email could not be sent ({ExceptionType})", ex.GetType().Name);
+            return Error.ServiceUnavailable("email_delivery_unavailable", "Email delivery is temporarily unavailable. Try again later.");
+        }
+    }
+
+    public async Task<Result> ResetPasswordAsync(ResetPasswordRequest request, string? ip, CancellationToken ct)
+    {
+        var normalizedIp = NormalizeIp(ip);
+        if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
+            return Error.Forbidden("ip_banned", "Password reset is unavailable from this network.");
+        var email = (request.Email ?? string.Empty).Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 254 || !System.Net.Mail.MailAddress.TryCreate(email, out _))
+            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Enter a valid email address."] });
+        var code = (request.Code ?? string.Empty).Trim();
+        if (code.Length != 6 || code.Any(character => !char.IsAsciiDigit(character)))
+            return Error.Validation(new Dictionary<string, string[]> { ["code"] = ["Enter the 6-digit verification code."] });
+        if (string.IsNullOrWhiteSpace(request.NewPassword))
+            return Error.Validation(new Dictionary<string, string[]> { ["newPassword"] = ["Enter a new password."] });
+        if (!System.Text.RegularExpressions.Regex.IsMatch(request.NewPassword, "\\A[A-Za-z]", System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+            return Error.Validation(new Dictionary<string, string[]> { ["newPassword"] = ["The password must start with an English letter."] });
+
+        var user = await users.FindByEmailAsync(email);
+        if (user is null)
+            return Error.Unauthorized("password_reset_otp_invalid", "The reset code is invalid or expired.");
+        if (!user.IsActive || user.IsBanned)
+            return Error.Forbidden(user.IsBanned ? "account_banned" : ErrorCodes.AccountDisabled, "This account is disabled.");
+
+        var stored = await users.GetAuthenticationTokenAsync(user, TokenProvider, PasswordResetOtpTokenName);
+        if (string.IsNullOrWhiteSpace(stored))
+            return Error.Unauthorized("password_reset_otp_invalid", "The reset code is invalid or expired.");
+        var parts = stored.Split('|');
+        if (parts.Length != 3 || !long.TryParse(parts[1], out var expiresTicks) || !int.TryParse(parts[2], out var attempts))
+            return Error.Unauthorized("password_reset_otp_invalid", "The reset code is invalid or expired.");
+        if (attempts >= PasswordResetOtpMaxAttempts)
+            return new Error("password_reset_otp_locked", "Too many incorrect codes. Request a new code.", ErrorType.Locked);
+        if (new DateTime(expiresTicks, DateTimeKind.Utc) <= timeProvider.GetUtcNow().UtcDateTime)
+        {
+            await users.RemoveAuthenticationTokenAsync(user, TokenProvider, PasswordResetOtpTokenName);
+            return Error.Unauthorized("password_reset_otp_expired", "The reset code expired. Request a new code.");
+        }
+
+        var expectedHash = HashPasswordResetCode(email, user.Id, code);
+        if (!FixedTimeEquals(parts[0], expectedHash))
+        {
+            var updated = $"{parts[0]}|{expiresTicks}|{attempts + 1}";
+            var saved = await users.SetAuthenticationTokenAsync(user, TokenProvider, PasswordResetOtpTokenName, updated);
+            if (!saved.Succeeded) return Error.Unexpected();
+            return Error.Unauthorized("password_reset_otp_invalid", "The reset code is incorrect.");
+        }
+
+        IdentityResult changed;
+        if (await users.HasPasswordAsync(user))
+        {
+            var resetToken = await users.GeneratePasswordResetTokenAsync(user);
+            changed = await users.ResetPasswordAsync(user, resetToken, request.NewPassword);
+        }
+        else
+        {
+            changed = await users.AddPasswordAsync(user, request.NewPassword);
+        }
+        if (!changed.Succeeded) return Error.Validation(IdentityDetails(changed));
+
+        await users.RemoveAuthenticationTokenAsync(user, TokenProvider, PasswordResetOtpTokenName);
+        await users.SetLockoutEndDateAsync(user, null);
+        await users.ResetAccessFailedCountAsync(user);
+        await unitOfWork.Users.RemoveAllRefreshTokensAsync(user.Id, ct);
+        await users.UpdateSecurityStampAsync(user);
+        logger.LogInformation("Password reset completed for user {UserId}", user.Id);
+        return Result.Success();
     }
 
     private static string? NormalizeIp(string? ip)

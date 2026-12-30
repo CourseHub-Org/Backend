@@ -37,6 +37,7 @@ public interface ITokenService
 public interface IEmailSender
 {
     Task SendRegistrationCodeAsync(string email, string fullName, string code, CancellationToken ct);
+    Task SendPasswordResetCodeAsync(string email, string fullName, string code, CancellationToken ct);
     Task SendContactMessageAsync(string name, string email, string subject, string message, CancellationToken ct);
     Task SendNotificationEmailAsync(string email, string fullName, string subject, string title, string message, string? link, CancellationToken ct);
 }
@@ -67,6 +68,8 @@ public interface IAuthService
     Task<Result<RegistrationEmailCodeResponse>> RegisterAsync(RegisterRequest request, string? ip, CancellationToken ct);
     Task<Result<AuthSession>> VerifyRegistrationEmailAsync(RegistrationEmailCodeRequest request, string? ip, CancellationToken ct);
     Task<Result<RegistrationEmailCodeResponse>> ResendRegistrationEmailCodeAsync(RegistrationEmailRequest request, string? ip, CancellationToken ct);
+    Task<Result<PasswordResetCodeResponse>> ForgotPasswordAsync(ForgotPasswordRequest request, string? ip, CancellationToken ct);
+    Task<Result> ResetPasswordAsync(ResetPasswordRequest request, string? ip, CancellationToken ct);
     Task<Result<AuthSession>> LoginAsync(LoginRequest request, string? ip, CancellationToken ct);
     Task<Result<GoogleSignInOutcome>> GoogleLoginAsync(GoogleIdentity identity, string? ip, CancellationToken ct);
     Task<Result<AuthSession>> CompleteGoogleRegistrationAsync(GoogleIdentity identity, GoogleStudentProfileRequest request, string? ip, CancellationToken ct);

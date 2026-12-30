@@ -34,6 +34,14 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
     public async Task<IActionResult> ResendRegistrationEmailCode(RegistrationEmailRequest request, CancellationToken ct) =>
         Handle(await auth.ResendRegistrationEmailCodeAsync(request, HttpContext.Connection.RemoteIpAddress?.ToString(), ct), outcome => Envelope(outcome));
 
+    [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request, CancellationToken ct) =>
+        Handle(await auth.ForgotPasswordAsync(request, HttpContext.Connection.RemoteIpAddress?.ToString(), ct), outcome => Envelope(outcome));
+
+    [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request, CancellationToken ct) =>
+        Handle(await auth.ResetPasswordAsync(request, HttpContext.Connection.RemoteIpAddress?.ToString(), ct));
+
     [AllowAnonymous, EnableRateLimiting("auth"), HttpPost("login")]
     public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct)
     {
