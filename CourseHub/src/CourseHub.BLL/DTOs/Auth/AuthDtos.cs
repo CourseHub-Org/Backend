@@ -21,6 +21,8 @@ public sealed record CreateVerifiedStudentRequest(string FullName, string Email,
 public sealed record PromoteCohortAdminRequest(string StudentCode);
 public sealed record ManagedStudentDto(string Id, string FullName, string Email, string StudentCode, short EnrollmentYear, int SuggestedLevel, bool IsActive, int UploadedFileCount, SpecializationSummary? Specialization, bool IsBanned = false, bool IsIpBanned = false, bool HasKnownIp = false, string? LastKnownIpAddress = null);
 public sealed record UnverifiedAccountDto(string Id, string FullName, string Email, string? StudentCode, short? EnrollmentYear, DateTime CreatedAt, bool HasPassword, bool IsBanned);
+public sealed record BlockedRegistrationEmailDto(string Email, DateTime BlockedAtUtc);
+public sealed record ReleaseBlockedRegistrationEmailRequest(string Email);
 public sealed record SetStudentBanRequest(bool IsBanned, bool BanIp = true);
 public sealed record PublicProfileDto(string Id, string FullName, string Email, string? StudentCode, short? EnrollmentYear, int? SuggestedLevel, SpecializationSummary? Specialization, int UploadedFileCount, IReadOnlyList<CourseHub.BLL.DTOs.Resources.ResourceDto> UploadedResources, string? AdminBadge = null);
 public sealed record UploadQuotaDto(long UsedBytes, long LimitBytes);

@@ -61,6 +61,8 @@ public interface IUserRepository
     Task<bool> IsIpBannedAsync(string ipAddress, CancellationToken ct);
     Task<bool> IsEmailBlacklistedAsync(string normalizedEmail, CancellationToken ct);
     Task AddBlacklistedEmailAsync(string normalizedEmail, DateTime blacklistedAtUtc, CancellationToken ct);
+    Task<IReadOnlyList<BlacklistedEmail>> ListBlacklistedEmailsAsync(CancellationToken ct);
+    Task RemoveBlacklistedEmailAsync(string normalizedEmail, CancellationToken ct);
 }
 
 public interface IPendingRegistrationRepository

@@ -374,11 +374,36 @@ public sealed class AdminService(
         if (user is null || user.EmailConfirmed || string.IsNullOrWhiteSpace(user.StudentCode))
             return Error.NotFound(ErrorCodes.NotFound, "The unverified student account was not found.");
         await using var transaction = await work.BeginTransactionAsync(ct);
-        if (user.IsBanned && !string.IsNullOrWhiteSpace(user.Email))
-            await work.Users.AddBlacklistedEmailAsync(user.Email.Trim().ToUpperInvariant(), timeProvider.GetUtcNow().UtcDateTime, ct);
+        if (!string.IsNullOrWhiteSpace(user.Email))
+        {
+            var email = user.Email.Trim().ToUpperInvariant();
+            if (user.IsBanned)
+                await work.Users.AddBlacklistedEmailAsync(email, timeProvider.GetUtcNow().UtcDateTime, ct);
+            else
+                await work.Users.RemoveBlacklistedEmailAsync(email, ct);
+        }
         var deleted = await users.DeleteAsync(user);
         if (!deleted.Succeeded) return Error.Unexpected();
         await transaction.CommitAsync(ct);
+        return Result.Success();
+    }
+
+    public async Task<Result<IReadOnlyList<BlockedRegistrationEmailDto>>> ListBlockedRegistrationEmailsAsync(CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        var emails = await work.Users.ListBlacklistedEmailsAsync(ct);
+        return Result<IReadOnlyList<BlockedRegistrationEmailDto>>.Success(emails
+            .Select(item => new BlockedRegistrationEmailDto(item.NormalizedEmail.ToLowerInvariant(), item.BlacklistedAtUtc))
+            .ToArray());
+    }
+
+    public async Task<Result> ReleaseBlockedRegistrationEmailAsync(string email, CancellationToken ct)
+    {
+        if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
+        var normalizedEmail = email?.Trim().ToUpperInvariant() ?? string.Empty;
+        if (!new EmailAddressAttribute().IsValid(normalizedEmail) || !GmailAddress.IsValid(normalizedEmail))
+            return Error.Validation(new Dictionary<string, string[]> { ["email"] = ["Enter a valid Gmail address."] });
+        await work.Users.RemoveBlacklistedEmailAsync(normalizedEmail, ct);
         return Result.Success();
     }
 
@@ -434,6 +459,8 @@ public sealed class AdminService(
         student.IsIpBanned = isBanned && banIp;
         var result = await users.UpdateAsync(student);
         if (!result.Succeeded) return Error.Unexpected();
+        if (!isBanned && !string.IsNullOrWhiteSpace(student.Email))
+            await work.Users.RemoveBlacklistedEmailAsync(student.Email.Trim().ToUpperInvariant(), ct);
         if (!await RevokeSessionsAsync(student, ct)) return Error.Unexpected();
         return Result.Success();
     }
@@ -451,8 +478,14 @@ public sealed class AdminService(
         {
             await work.Resources.DetachChildrenAsync(resources.Select(resource => resource.Id).ToArray(), ct);
             await work.SaveChangesAsync(ct);
-            if (student.IsBanned && !string.IsNullOrWhiteSpace(student.Email))
-                await work.Users.AddBlacklistedEmailAsync(student.Email.Trim().ToUpperInvariant(), timeProvider.GetUtcNow().UtcDateTime, ct);
+            if (!string.IsNullOrWhiteSpace(student.Email))
+            {
+                var email = student.Email.Trim().ToUpperInvariant();
+                if (student.IsBanned)
+                    await work.Users.AddBlacklistedEmailAsync(email, timeProvider.GetUtcNow().UtcDateTime, ct);
+                else
+                    await work.Users.RemoveBlacklistedEmailAsync(email, ct);
+            }
             foreach (var resource in resources) work.Resources.Remove(resource);
             var deleted = await users.DeleteAsync(student);
             if (!deleted.Succeeded) return Error.Unexpected();

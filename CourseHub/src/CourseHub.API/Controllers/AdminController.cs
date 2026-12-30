@@ -55,6 +55,14 @@ public sealed class AdminController(IAdminService service) : ApiControllerBase
     public async Task<IActionResult> DeleteUnverifiedAccount(string userId, CancellationToken ct) =>
         Handle(await service.DeleteUnverifiedAccountAsync(userId, ct));
 
+    [HttpGet("blocked-registration-emails"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> BlockedRegistrationEmails(CancellationToken ct) =>
+        Handle(await service.ListBlockedRegistrationEmailsAsync(ct), emails => Envelope(emails));
+
+    [HttpPost("blocked-registration-emails/release"), Authorize(Policy = "AdminOnly")]
+    public async Task<IActionResult> ReleaseBlockedRegistrationEmail(ReleaseBlockedRegistrationEmailRequest request, CancellationToken ct) =>
+        Handle(await service.ReleaseBlockedRegistrationEmailAsync(request.Email, ct));
+
     [HttpGet("students/{studentId}")]
     public async Task<IActionResult> Student(string studentId, CancellationToken ct) =>
         Handle(await service.GetStudentAsync(studentId, ct), student => Envelope(student));

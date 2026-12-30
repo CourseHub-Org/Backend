@@ -182,6 +182,13 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
             BlacklistedAtUtc = blacklistedAtUtc
         }, ct);
     }
+    public async Task<IReadOnlyList<BlacklistedEmail>> ListBlacklistedEmailsAsync(CancellationToken ct) =>
+        await Db.BlacklistedEmails.AsNoTracking()
+            .OrderByDescending(email => email.BlacklistedAtUtc)
+            .Take(500)
+            .ToListAsync(ct);
+    public async Task RemoveBlacklistedEmailAsync(string normalizedEmail, CancellationToken ct) =>
+        await Db.BlacklistedEmails.Where(email => email.NormalizedEmail == normalizedEmail).ExecuteDeleteAsync(ct);
 }
 
 public sealed class PendingRegistrationRepository(AppDbContext db) : IPendingRegistrationRepository
