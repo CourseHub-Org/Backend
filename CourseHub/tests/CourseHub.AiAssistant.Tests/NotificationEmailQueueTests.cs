@@ -16,9 +16,9 @@ public sealed class NotificationEmailQueueTests
         queue.Enqueue(29);
 
         Assert.True(await reader.MoveNextAsync());
-        Assert.Equal(17, reader.Current);
+        Assert.Equal(17, reader.Current.NotificationId);
         Assert.True(await reader.MoveNextAsync());
-        Assert.Equal(29, reader.Current);
+        Assert.Equal(29, reader.Current.NotificationId);
         cancellation.Cancel();
     }
 }

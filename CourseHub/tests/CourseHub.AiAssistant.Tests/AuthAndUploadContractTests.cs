@@ -69,6 +69,15 @@ public sealed class AuthAndUploadContractTests
     }
 
     [Fact]
+    public void WebOnlyResourceSetting_RequiresSystemAdmin()
+    {
+        var action = GetAction<ResourcesController>(nameof(ResourcesController.SetWebOnly));
+        var authorization = Assert.IsType<AuthorizeAttribute>(action.GetCustomAttribute<AuthorizeAttribute>());
+
+        Assert.Equal(Roles.Admin, authorization.Roles);
+    }
+
+    [Fact]
     public void PublicProfiles_RequireAuthentication()
     {
         var action = GetAction<ProfilesController>(nameof(ProfilesController.Get));

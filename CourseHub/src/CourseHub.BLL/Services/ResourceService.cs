@@ -236,11 +236,30 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         return await MapAsync(details ?? resource, ct);
     }
 
-    public async Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct)
+    public async Task<Result<ResourceDto>> SetWebOnlyAsync(int id, bool isWebOnly, CancellationToken ct)
+    {
+        if (!currentUser.IsAuthenticated) return Error.Unauthorized();
+        if (!currentUser.IsAdmin) return Error.Forbidden();
+        var resource = await work.Resources.GetTrackedAsync(id, ct);
+        if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
+        if (resource.ExternalUrl is not null)
+            return Error.Validation(new Dictionary<string, string[]> { ["isWebOnly"] = ["Web-only access is not supported for Google Drive links."] });
+        resource.IsWebOnly = isWebOnly;
+        await work.SaveChangesAsync(ct);
+        var details = await work.Resources.GetWithDetailsAsync(id, ct);
+        return await MapAsync(details ?? resource, ct);
+    }
+
+    public async Task<Result<ResourceDownload>> DownloadAsync(int id, bool isAdmin, CancellationToken ct, bool inline = false)
     {
         var resource = await work.Resources.GetWithDetailsAsync(id, ct);
         if (resource is null || (!resource.Subject.IsActive && !isAdmin)) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
         if (resource.ExternalUrl is not null) return Error.Validation(new Dictionary<string, string[]> { ["url"] = ["Open this resource using its Google Drive link."] });
+        if (resource.IsWebOnly && !isAdmin)
+        {
+            if (!inline) return Error.Forbidden();
+            if (!currentUser.IsAuthenticated) return Error.Unauthorized();
+        }
         if (!await storage.ExistsAsync(resource.StoredFileName, ct))
         {
             logger.LogError("Stored file for resource {ResourceId} is missing", id);
@@ -338,7 +357,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         return new ResourceDto(r.Id, r.Title, r.Description, r.Category, r.AcademicYear, r.OriginalFileName, r.FileSize, r.UploadedAt,
             new ResourceUploaderDto(uploaderId, r.UploadedBy?.FullName ?? string.Empty, badges.GetValueOrDefault(uploaderId)),
             new ResourceSubjectDto(r.Subject?.Id ?? r.SubjectId, r.Subject?.Code ?? string.Empty, r.Subject?.Name ?? string.Empty), r.ContentType, r.ParentResourceId, r.ExternalUrl,
-            r.ApprovedBy is null ? null : new ResourceUploaderDto(approverId!, r.ApprovedBy.FullName, badges.GetValueOrDefault(approverId!)));
+            r.ApprovedBy is null ? null : new ResourceUploaderDto(approverId!, r.ApprovedBy.FullName, badges.GetValueOrDefault(approverId!)), r.IsWebOnly);
     }
 }
 

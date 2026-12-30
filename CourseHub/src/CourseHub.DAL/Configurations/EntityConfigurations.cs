@@ -291,6 +291,7 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
         b.Property(x => x.StoredFileName).HasMaxLength(255).IsRequired();
         b.Property(x => x.ContentType).HasMaxLength(100).IsRequired();
         b.Property(x => x.ExternalUrl).HasMaxLength(2048);
+        b.Property(x => x.IsWebOnly).HasDefaultValue(false);
         b.Property(x => x.ContentHash).HasColumnType("char(64)").IsRequired();
         b.Property(x => x.UploadedAt).HasColumnType("datetime2");
         b.HasIndex(x => x.StoredFileName).IsUnique();
