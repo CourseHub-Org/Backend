@@ -28,8 +28,10 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
             Subject = "تأكيد البريد الإلكتروني - CourseHub",
             SubjectEncoding = Encoding.UTF8,
             BodyEncoding = Encoding.UTF8,
-            IsBodyHtml = false,
-            Body = $"مرحبًا {fullName}،\n\nرمز تأكيد بريدك الإلكتروني هو: {code}\n\nالرمز صالح لمدة 10 دقائق. إذا لم تطلب إنشاء حساب، يمكنك تجاهل هذه الرسالة.\n\nCourseHub · جامعة 6 أكتوبر"
+            IsBodyHtml = true,
+            Body = CourseHubEmailTemplate.Render(fullName, "تأكيد البريد الإلكتروني",
+                "استخدم رمز التأكيد التالي لإكمال إنشاء حسابك. الرمز صالح لمدة 10 دقائق. إذا لم تطلب إنشاء حساب، يمكنك تجاهل الرسالة.",
+                configuration["Email:WebsiteUrl"] ?? "https://coursehub-org.github.io/Frontend/", code: code)
         };
         message.To.Add(new MailAddress(email));
 
@@ -63,8 +65,10 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
             Subject = "إعادة تعيين كلمة المرور - CourseHub",
             SubjectEncoding = Encoding.UTF8,
             BodyEncoding = Encoding.UTF8,
-            IsBodyHtml = false,
-            Body = $"مرحبًا {fullName}،\n\nرمز إعادة تعيين كلمة المرور الخاصة بك هو: {code}\n\nالرمز صالح لمدة 10 دقائق. إذا لم تطلب تغيير كلمة المرور، يمكنك تجاهل هذه الرسالة.\n\nCourseHub · جامعة 6 أكتوبر"
+            IsBodyHtml = true,
+            Body = CourseHubEmailTemplate.Render(fullName, "إعادة تعيين كلمة المرور",
+                "استخدم الرمز التالي لإعادة تعيين كلمة المرور. الرمز صالح لمدة 10 دقائق. إذا لم تطلب تغيير كلمة المرور، يمكنك تجاهل الرسالة.",
+                configuration["Email:WebsiteUrl"] ?? "https://coursehub-org.github.io/Frontend/", code: code)
         };
         message.To.Add(new MailAddress(email));
 
@@ -99,8 +103,10 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
             Subject = $"[CourseHub] {subject}",
             SubjectEncoding = Encoding.UTF8,
             BodyEncoding = Encoding.UTF8,
-            IsBodyHtml = false,
-            Body = $"رسالة جديدة من صفحة تواصل معنا في CourseHub\n\nالاسم: {name}\nالبريد الإلكتروني: {email}\n\nالرسالة:\n{body}"
+            IsBodyHtml = true,
+            Body = CourseHubEmailTemplate.Render("فريق CourseHub", "رسالة جديدة من تواصل معنا",
+                $"الاسم: {name}\nالبريد الإلكتروني: {email}\nالموضوع: {subject}\n\n{body}",
+                configuration["Email:WebsiteUrl"] ?? "https://coursehub-org.github.io/Frontend/")
         };
         mail.To.Add(new MailAddress(toAddress));
         mail.ReplyToList.Add(new MailAddress(email, name, Encoding.UTF8));
@@ -131,29 +137,7 @@ public sealed class SmtpEmailSender(IConfiguration configuration) : IEmailSender
         var actionUrl = Uri.TryCreate(siteUrl, UriKind.Absolute, out var siteUri) && !string.IsNullOrWhiteSpace(link)
             ? new Uri(siteUri, link).AbsoluteUri
             : siteUrl;
-        var safeName = WebUtility.HtmlEncode(fullName);
-        var safeTitle = WebUtility.HtmlEncode(title);
-        var safeBody = WebUtility.HtmlEncode(body);
-        var safeUrl = WebUtility.HtmlEncode(actionUrl);
-        var html = $"""
-            <!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-            <body style="margin:0;background:#f2f6fc;font-family:Tahoma,Arial,sans-serif;color:#19283d;direction:rtl">
-              <div style="max-width:620px;margin:32px auto;padding:0 16px">
-                <div style="overflow:hidden;border:1px solid #d9e5f4;border-radius:22px;background:#fff;box-shadow:0 12px 36px rgba(20,70,130,.10)">
-                  <div style="padding:26px 30px;background:linear-gradient(125deg,#0759c7,#0ba8dd);color:#fff">
-                    <div style="font-size:13px;opacity:.85">مكتبتك الدراسية</div><div style="margin-top:5px;font-size:26px;font-weight:800">CourseHub</div>
-                  </div>
-                  <div style="padding:30px">
-                    <div style="font-size:15px;color:#53657b">أهلًا {safeName}،</div>
-                    <h1 style="margin:12px 0;font-size:23px;line-height:1.5;color:#142b49">{safeTitle}</h1>
-                    <p style="margin:0;color:#53657b;font-size:16px;line-height:1.9">{safeBody}</p>
-                    <a href="{safeUrl}" style="display:inline-block;margin-top:24px;padding:13px 24px;border-radius:12px;background:#0759c7;color:#fff;text-decoration:none;font-weight:700">افتح CourseHub</a>
-                  </div>
-                  <div style="padding:16px 30px;border-top:1px solid #e6edf6;color:#8290a2;font-size:12px">وصلك الإيميل ده عشان فيه تحديث مهم يخص حسابك على CourseHub.</div>
-                </div>
-              </div>
-            </body></html>
-            """;
+        var html = CourseHubEmailTemplate.Render(fullName, title, body, siteUrl, "افتح CourseHub", actionUrl);
         using var mail = new MailMessage
         {
             From = new MailAddress(fromAddress, fromName, Encoding.UTF8),
