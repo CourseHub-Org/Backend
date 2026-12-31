@@ -383,6 +383,11 @@ namespace CourseHub.DAL.Migrations
                     b.Property<long>("ExpiresAtTicks")
                         .HasColumnType("bigint");
 
+                    b.Property<bool>("IsPersistent")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
                     b.Property<long?>("PreviousTokenGraceExpiresAtTicks")
                         .HasColumnType("bigint");
 

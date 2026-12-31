@@ -25,5 +25,9 @@ public sealed class RefreshTokenModelTests
         Assert.True(currentHashIndex.IsUnique);
         Assert.True(previousHashIndex.IsUnique);
         Assert.Equal("[PreviousTokenHash] IS NOT NULL", previousHashIndex.GetFilter());
+
+        var isPersistent = entity.FindProperty(nameof(RefreshToken.IsPersistent));
+        Assert.NotNull(isPersistent);
+        Assert.Equal(false, isPersistent.GetDefaultValue());
     }
 }

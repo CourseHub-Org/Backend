@@ -38,6 +38,15 @@ public sealed class AuthAndUploadContractTests
     }
 
     [Fact]
+    public void LoginRequest_DefaultsRememberMeToFalse()
+    {
+        var request = new CourseHub.BLL.DTOs.Auth.LoginRequest("student@gmail.com", "Pass1234");
+        Assert.False(request.RememberMe);
+        var remembered = new CourseHub.BLL.DTOs.Auth.LoginRequest("student@gmail.com", "Pass1234", RememberMe: true);
+        Assert.True(remembered.RememberMe);
+    }
+
+    [Fact]
     public void ResourceUpload_RequiresStudentOrAdminRoleAndMultipartBodyLimit()
     {
         var action = GetAction<ResourcesController>(nameof(ResourcesController.Upload));

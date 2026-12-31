@@ -365,7 +365,7 @@ public sealed class AuthService(
             if (!(await users.UpdateAsync(user)).Succeeded) return Error.Unexpected();
         }
         logger.LogInformation("User {UserId} logged in from {Ip}", user.Id, ip);
-        return await CreateSessionAsync(user, ct);
+        return await CreateSessionAsync(user, ct, request.RememberMe);
     }
 
     public async Task<Result<GoogleSignInOutcome>> GoogleLoginAsync(GoogleIdentity identity, string? ip, CancellationToken ct)
@@ -501,7 +501,7 @@ public sealed class AuthService(
         if (!FixedTimeEquals(storedToken.TokenHash, hash))
         {
             if (TryRecoverConcurrentRefresh(storedToken, hash, out var currentRawToken))
-                return await CreateRefreshedSessionAsync(user, currentRawToken, new DateTime(storedToken.ExpiresAtTicks, DateTimeKind.Utc), ct);
+                return await CreateRefreshedSessionAsync(user, currentRawToken, new DateTime(storedToken.ExpiresAtTicks, DateTimeKind.Utc), storedToken.IsPersistent, ct);
 
             // A previous token was replayed; invalidate the currently stored token.
             await unitOfWork.Users.RemoveRefreshTokenAsync(storedToken.Id, ct);
@@ -514,7 +514,9 @@ public sealed class AuthService(
         }
         var pair = tokens.CreateRefreshToken();
         var now = timeProvider.GetUtcNow();
-        var refreshExpiry = now.AddDays(jwt.Value.RefreshTokenDays).UtcDateTime;
+        var isPersistent = storedToken.IsPersistent;
+        var refreshDays = isPersistent ? jwt.Value.RememberMeRefreshTokenDays : jwt.Value.RefreshTokenDays;
+        var refreshExpiry = now.AddDays(refreshDays).UtcDateTime;
         var replacement = new RefreshToken
         {
             Id = storedToken.Id,
@@ -523,6 +525,7 @@ public sealed class AuthService(
             PreviousTokenHash = storedToken.TokenHash,
             PreviousTokenGraceExpiresAtTicks = now.Add(ConcurrentRefreshGracePeriod).UtcDateTime.Ticks,
             ExpiresAtTicks = refreshExpiry.Ticks,
+            IsPersistent = isPersistent,
             ProtectedCurrentToken = refreshTokenProtector.Protect(pair.Raw)
         };
         if (!await unitOfWork.Users.TryRotateRefreshTokenAsync(storedToken.Id, storedToken.TokenHash, replacement, ct))
@@ -530,10 +533,10 @@ public sealed class AuthService(
             var concurrentToken = await unitOfWork.Users.FindRefreshTokenByHashAsync(hash, ct);
             if (concurrentToken is not null && TryRecoverConcurrentRefresh(concurrentToken, hash, out var concurrentRawToken))
                 return await CreateRefreshedSessionAsync(user, concurrentRawToken,
-                    new DateTime(concurrentToken.ExpiresAtTicks, DateTimeKind.Utc), ct);
+                    new DateTime(concurrentToken.ExpiresAtTicks, DateTimeKind.Utc), concurrentToken.IsPersistent, ct);
             return Error.Unauthorized(ErrorCodes.RefreshTokenInvalid, "Refresh token is invalid.");
         }
-        return await CreateRefreshedSessionAsync(user, pair.Raw, refreshExpiry, ct);
+        return await CreateRefreshedSessionAsync(user, pair.Raw, refreshExpiry, isPersistent, ct);
     }
 
     public async Task<Result> LogoutAsync(string userId, string? rawRefreshToken, CancellationToken ct)
@@ -582,47 +585,49 @@ public sealed class AuthService(
         return refreshTokenProtector.TryUnprotect(storedToken.ProtectedCurrentToken, out currentRawToken);
     }
 
-    private async Task<AuthSession> CreateRefreshedSessionAsync(ApplicationUser user, string refreshToken, DateTime refreshExpiry, CancellationToken ct)
+    private async Task<AuthSession> CreateRefreshedSessionAsync(ApplicationUser user, string refreshToken, DateTime refreshExpiry, bool isPersistent, CancellationToken ct)
     {
         var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
         var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
         var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
         var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
-        return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, refreshToken, refreshExpiry, uploadCount);
+        return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, refreshToken, refreshExpiry, isPersistent, uploadCount);
     }
 
-    private Task StoreRefreshAsync(ApplicationUser user, string rawToken, string hash, DateTime expiresAtUtc, CancellationToken ct)
+    private Task StoreRefreshAsync(ApplicationUser user, string rawToken, string hash, DateTime expiresAtUtc, bool isPersistent, CancellationToken ct)
     {
         return unitOfWork.Users.StoreRefreshTokenAsync(new RefreshToken
         {
             UserId = user.Id,
             TokenHash = hash,
             ExpiresAtTicks = expiresAtUtc.Ticks,
+            IsPersistent = isPersistent,
             ProtectedCurrentToken = refreshTokenProtector.Protect(rawToken)
         }, ct);
     }
 
-    private async Task<AuthSession> SessionAsync(ApplicationUser user, string role, Specialization? specialization, string access, DateTime accessExpiry, string refresh, DateTime refreshExpiry, int uploadCount)
+    private async Task<AuthSession> SessionAsync(ApplicationUser user, string role, Specialization? specialization, string access, DateTime accessExpiry, string refresh, DateTime refreshExpiry, bool isPersistent, int uploadCount)
     {
         var isGoogleAccount = await IsGoogleAccountAsync(user);
-        return new(new AuthResponse(access, accessExpiry, ToDto(user, role, specialization, timeProvider.GetUtcNow(), uploadCount, isGoogleAccount)), refresh, refreshExpiry);
+        return new(new AuthResponse(access, accessExpiry, ToDto(user, role, specialization, timeProvider.GetUtcNow(), uploadCount, isGoogleAccount)), refresh, refreshExpiry, isPersistent);
     }
 
     private async Task<bool> IsGoogleAccountAsync(ApplicationUser user) =>
         (await users.GetLoginsAsync(user)).Any(login => string.Equals(login.LoginProvider, "Google", StringComparison.OrdinalIgnoreCase));
 
-    private async Task<AuthSession> CreateSessionAsync(ApplicationUser user, CancellationToken ct)
+    private async Task<AuthSession> CreateSessionAsync(ApplicationUser user, CancellationToken ct, bool isPersistent = false)
     {
         user.LastLoginAtUtc = timeProvider.GetUtcNow().UtcDateTime;
         if (!(await users.UpdateAsync(user)).Succeeded) throw new InvalidOperationException("Could not update user login timestamp.");
         var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
         var pair = tokens.CreateRefreshToken();
-        var refreshExpiry = timeProvider.GetUtcNow().AddDays(jwt.Value.RefreshTokenDays).UtcDateTime;
-        await StoreRefreshAsync(user, pair.Raw, pair.Hash, refreshExpiry, ct);
+        var refreshDays = isPersistent ? jwt.Value.RememberMeRefreshTokenDays : jwt.Value.RefreshTokenDays;
+        var refreshExpiry = timeProvider.GetUtcNow().AddDays(refreshDays).UtcDateTime;
+        await StoreRefreshAsync(user, pair.Raw, pair.Hash, refreshExpiry, isPersistent, ct);
         var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
         var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
         var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
-        return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, uploadCount);
+        return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, isPersistent, uploadCount);
     }
 
     private static Result<GoogleSignInOutcome> GoogleSignInOutcomeResult(GoogleSignInOutcome outcome) =>

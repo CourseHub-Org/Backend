@@ -8,6 +8,7 @@ public sealed class RefreshToken
     public string? PreviousTokenHash { get; set; }
     public long? PreviousTokenGraceExpiresAtTicks { get; set; }
     public long ExpiresAtTicks { get; set; }
+    public bool IsPersistent { get; set; }
     public string? ProtectedCurrentToken { get; set; }
     public ApplicationUser User { get; set; } = null!;
 }
