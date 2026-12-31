@@ -368,7 +368,7 @@ public sealed class AuthService(
         return await CreateSessionAsync(user, ct, request.RememberMe);
     }
 
-    public async Task<Result<GoogleSignInOutcome>> GoogleLoginAsync(GoogleIdentity identity, string? ip, CancellationToken ct)
+    public async Task<Result<GoogleSignInOutcome>> GoogleLoginAsync(GoogleIdentity identity, string? ip, CancellationToken ct, bool rememberMe = false)
     {
         var normalizedIp = NormalizeIp(ip);
         if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
@@ -415,11 +415,11 @@ public sealed class AuthService(
             if (!(await users.UpdateAsync(user)).Succeeded) return Error.Unexpected();
         }
         logger.LogInformation("User {UserId} signed in with Google from {Ip}", user.Id, normalizedIp);
-        var session = await CreateSessionAsync(user, ct);
+        var session = await CreateSessionAsync(user, ct, rememberMe);
         return GoogleSignInOutcomeResult(new GoogleSignInOutcome(false, null, null, session));
     }
 
-    public async Task<Result<AuthSession>> CompleteGoogleRegistrationAsync(GoogleIdentity identity, GoogleStudentProfileRequest request, string? ip, CancellationToken ct)
+    public async Task<Result<AuthSession>> CompleteGoogleRegistrationAsync(GoogleIdentity identity, GoogleStudentProfileRequest request, string? ip, CancellationToken ct, bool rememberMe = false)
     {
         var normalizedIp = NormalizeIp(ip);
         if (normalizedIp is not null && await unitOfWork.Users.IsIpBannedAsync(normalizedIp, ct))
@@ -433,7 +433,7 @@ public sealed class AuthService(
         if (existingLogin is not null)
         {
             if (!existingLogin.IsActive || existingLogin.IsBanned) return Error.Forbidden(existingLogin.IsBanned ? "account_banned" : ErrorCodes.AccountDisabled, "This account is disabled.");
-            return await CreateSessionAsync(existingLogin, ct);
+            return await CreateSessionAsync(existingLogin, ct, rememberMe);
         }
         if (await unitOfWork.Users.IsEmailBlacklistedAsync(identity.Email.Trim().ToUpperInvariant(), ct))
             return Error.Forbidden("email_blacklisted", "This email is blocked from registering.");
@@ -483,7 +483,7 @@ public sealed class AuthService(
         }
 
         logger.LogInformation("User {UserId} registered with Google from {Ip}", user.Id, normalizedIp);
-        return await CreateSessionAsync(user, ct);
+        return await CreateSessionAsync(user, ct, rememberMe);
     }
 
     public async Task<Result<AuthSession>> RefreshAsync(string? rawToken, CancellationToken ct)
