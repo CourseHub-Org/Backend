@@ -7,7 +7,7 @@ public sealed record RegistrationEmailCodeResponse(string Email, int ExpiresInSe
 public sealed record ForgotPasswordRequest(string Email);
 public sealed record ResetPasswordRequest(string Email, string Code, string NewPassword);
 public sealed record PasswordResetCodeResponse(string Email, int ExpiresInSeconds);
-public sealed record LoginRequest(string Email, string Password);
+public sealed record LoginRequest(string Email, string Password, bool RememberMe = false);
 public sealed record GoogleIdentity(string Subject, string Email, string FullName);
 public sealed record GoogleSignInRequest(string IdToken);
 public sealed record GoogleStudentRegistrationRequest(string IdToken, string StudentCode, short EnrollmentYear, int? SpecializationId);
@@ -27,4 +27,4 @@ public sealed record SetStudentBanRequest(bool IsBanned, bool BanIp = true);
 public sealed record PublicProfileDto(string Id, string FullName, string Email, string? StudentCode, short? EnrollmentYear, int? SuggestedLevel, SpecializationSummary? Specialization, int UploadedFileCount, IReadOnlyList<CourseHub.BLL.DTOs.Resources.ResourceDto> UploadedResources, string? AdminBadge = null);
 public sealed record UploadQuotaDto(long UsedBytes, long LimitBytes);
 public sealed record AuthResponse(string AccessToken, DateTime ExpiresAtUtc, UserDto User);
-public sealed record AuthSession(AuthResponse Response, string RefreshToken, DateTime RefreshExpiresAtUtc);
+public sealed record AuthSession(AuthResponse Response, string RefreshToken, DateTime RefreshExpiresAtUtc, bool IsPersistent = false);

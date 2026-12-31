@@ -157,6 +157,7 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
                 .SetProperty(token => token.PreviousTokenHash, replacement.PreviousTokenHash)
                 .SetProperty(token => token.PreviousTokenGraceExpiresAtTicks, replacement.PreviousTokenGraceExpiresAtTicks)
                 .SetProperty(token => token.ExpiresAtTicks, replacement.ExpiresAtTicks)
+                .SetProperty(token => token.IsPersistent, replacement.IsPersistent)
                 .SetProperty(token => token.ProtectedCurrentToken, replacement.ProtectedCurrentToken), ct);
         return updated == 1;
     }
