@@ -9,8 +9,8 @@ public sealed record ResetPasswordRequest(string Email, string Code, string NewP
 public sealed record PasswordResetCodeResponse(string Email, int ExpiresInSeconds);
 public sealed record LoginRequest(string Email, string Password, bool RememberMe = false);
 public sealed record GoogleIdentity(string Subject, string Email, string FullName);
-public sealed record GoogleSignInRequest(string IdToken);
-public sealed record GoogleStudentRegistrationRequest(string IdToken, string StudentCode, short EnrollmentYear, int? SpecializationId);
+public sealed record GoogleSignInRequest(string IdToken, bool RememberMe = false);
+public sealed record GoogleStudentRegistrationRequest(string IdToken, string StudentCode, short EnrollmentYear, int? SpecializationId, bool RememberMe = false);
 public sealed record GoogleStudentProfileRequest(string StudentCode, short EnrollmentYear, int? SpecializationId);
 public sealed record GoogleSignInOutcome(bool RegistrationRequired, string? Email, string? FullName, AuthSession? Session);
 public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);

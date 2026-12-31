@@ -60,7 +60,7 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
         var identity = await ValidateGoogleIdentityAsync(request.IdToken);
         if (identity is null) return InvalidGoogleToken();
 
-        return Handle(await auth.GoogleLoginAsync(identity, HttpContext.Connection.RemoteIpAddress?.ToString(), ct), outcome =>
+        return Handle(await auth.GoogleLoginAsync(identity, HttpContext.Connection.RemoteIpAddress?.ToString(), ct, request.RememberMe), outcome =>
         {
             if (outcome.RegistrationRequired)
                 return Envelope(new { registrationRequired = true, email = outcome.Email, fullName = outcome.FullName });
@@ -79,7 +79,7 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
 
         var result = await auth.CompleteGoogleRegistrationAsync(identity,
             new GoogleStudentProfileRequest(request.StudentCode, request.EnrollmentYear, request.SpecializationId),
-            HttpContext.Connection.RemoteIpAddress?.ToString(), ct);
+            HttpContext.Connection.RemoteIpAddress?.ToString(), ct, request.RememberMe);
         return Handle(result, session =>
         {
             WriteCookie(session.RefreshToken, session.RefreshExpiresAtUtc);
