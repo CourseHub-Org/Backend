@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CourseHub.Services;
 
 public sealed record DailyStats(string Date, int Visitors, int NewVisitors, int PageViews, int Registrations, int SignIns);
-public sealed record AcademicLevelCount(int Level, bool IsGraduated, int Count);
+public sealed record AcademicLevelCount(int Level, int Count);
 public sealed record AnalyticsSummary(string Today, IReadOnlyList<DailyStats> Daily, int Visitors, int NewVisitors,
     int PageViews, int Registrations, int SignIns, int RegisteredUsers, int Users, int Admins,
     IReadOnlyList<AcademicLevelCount> AcademicLevels);
@@ -70,10 +70,10 @@ public sealed class SiteAnalyticsService(AppDbContext db, TimeProvider clock)
             .Select(group => new { Year = group.Key, Count = group.Count() }).ToListAsync(ct);
         var localNow = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone);
         var academicLevels = enrollmentCounts
-            .Select(entry => new { Standing = AcademicLevelHelper.Calculate(entry.Year, localNow), entry.Count })
-            .GroupBy(entry => new { entry.Standing.Level, entry.Standing.IsGraduated })
-            .Select(group => new AcademicLevelCount(group.Key.Level, group.Key.IsGraduated, group.Sum(entry => entry.Count)))
-            .OrderBy(entry => entry.IsGraduated).ThenBy(entry => entry.Level).ToArray();
+            .Select(entry => new { Level = AcademicLevelHelper.GetLevel(entry.Year, localNow), entry.Count })
+            .GroupBy(entry => entry.Level)
+            .Select(group => new AcademicLevelCount(group.Key, group.Sum(entry => entry.Count)))
+            .OrderBy(entry => entry.Level).ToArray();
 
         var daily = Enumerable.Range(0, days).Select(offset =>
         {
