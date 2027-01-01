@@ -82,20 +82,35 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
             return Error.NotFound("subject_not_found", "Subject not found.");
         var normalized = title.Trim().ToUpperInvariant();
         if (await db.Resources.AnyAsync(r => r.SubjectId == subjectId && EF.Property<string>(r, "NormalizedTitle") == normalized, ct) ||
-            await db.ResourceChangeRequests.AnyAsync(r => r.SubjectId == subjectId && r.Kind != ChangeKind.Delete &&
+            await db.ResourceChangeRequests.AnyAsync(r => r.SubjectId == subjectId && r.Kind != ChangeKind.Delete && r.Kind != ChangeKind.ReplaceFile &&
                 (r.Status == ChangeStatus.Pending || r.Status == ChangeStatus.Processing) && r.Title.ToUpper() == normalized, ct))
             return Error.Conflict(ErrorCodes.DuplicateResourceTitle, "A resource with this title already exists in this subject.");
         return null;
     }
 
+    private async Task<(Error? Error, string Code)> ValidateCategoryAsync(string? category, CancellationToken ct)
+    {
+        var code = category?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(code))
+            return (Error.Validation(new Dictionary<string, string[]> { ["category"] = ["Category is required."] }), code);
+        var fileType = await db.FileTypes.AsNoTracking().FirstOrDefaultAsync(x => x.Code == code, ct);
+        if (fileType is null || !fileType.IsActive)
+            return (Error.Validation(new Dictionary<string, string[]> { ["category"] = ["Category is invalid."] }), code);
+        if (fileType.IsAdminOnly && !user.IsAdmin)
+            return (Error.Validation(new Dictionary<string, string[]> { ["category"] = ["Only super administrators can use this file type."] }), code);
+        return (null, fileType.Code);
+    }
+
     public async Task<Result<ChangeReceipt>> UploadAsync(ResourceUpload input, CancellationToken ct)
     {
         if (await ValidateAsync(input.Title, input.SubjectId, ct) is { } error) return error;
+        var (catError, categoryCode) = await ValidateCategoryAsync(input.Category, ct);
+        if (catError is not null) return catError;
         var ext = Path.GetExtension(input.FileName);
         if (!Extensions.Contains(ext) || Path.GetFileName(input.FileName).Length > 255 || input.ContentType?.Length > 100 ||
-            input.Length <= 0 || input.Length > Limits.MaxFileSizeBytes ||
-            !Enum.IsDefined(input.Category) || input.Description?.Length > 1000)
+            input.Length <= 0 || input.Length > Limits.MaxFileSizeBytes || input.Description?.Length > 1000)
             return Error.Validation(new Dictionary<string, string[]> { ["file"] = ["Invalid file or metadata."] });
+        input = input with { Category = categoryCode };
         if (await CanPublishImmediatelyAsync(input.SubjectId, ct))
         {
             var published = await resources.PublishUploadAsync(input, user.UserId!, user.UserId, ct);
@@ -108,7 +123,7 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
         await storage.SaveAsync(input.Content, path, ct);
         var row = new ResourceChangeRequest { Kind = ChangeKind.Upload, RequesterId = user.UserId!,
             SubjectId = input.SubjectId, ParentResourceId = input.ParentResourceId, Title = input.Title.Trim(),
-            Description = input.Description?.Trim(), Category = input.Category, AcademicYear = input.AcademicYear,
+            Description = input.Description?.Trim(), Category = categoryCode, AcademicYear = input.AcademicYear,
             FileName = Path.GetFileName(input.FileName), ContentType = input.ContentType, Length = input.Length,
             StoredPath = path, CreatedAt = DateTime.UtcNow };
         try { db.ResourceChangeRequests.Add(row); await db.SaveChangesAsync(ct); }
@@ -121,11 +136,14 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
     public async Task<Result<ChangeReceipt>> DriveAsync(DriveLinkUpload input, CancellationToken ct)
     {
         if (await ValidateAsync(input.Title, input.SubjectId, ct) is { } error) return error;
-        if (!Enum.IsDefined(input.Category) || input.Description?.Length > 1000 ||
+        var (catError, categoryCode) = await ValidateCategoryAsync(input.Category, ct);
+        if (catError is not null) return catError;
+        if (input.Description?.Length > 1000 ||
             !Uri.TryCreate(input.Url?.Trim(), UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps ||
             !string.Equals(url.Host, "drive.google.com", StringComparison.OrdinalIgnoreCase) ||
             !url.IsDefaultPort || !string.IsNullOrEmpty(url.UserInfo) || url.AbsolutePath == "/" || url.AbsoluteUri.Length > 2048)
             return Error.Validation(new Dictionary<string, string[]> { ["url"] = ["Invalid link or metadata."] });
+        input = input with { Category = categoryCode };
         if (await CanPublishImmediatelyAsync(input.SubjectId, ct))
         {
             var published = await resources.PublishDriveLinkAsync(input, user.UserId!, user.UserId, ct);
@@ -136,12 +154,65 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
         if (user.IsAdmin || user.IsCohortAdmin) return Error.Forbidden();
         var row = new ResourceChangeRequest { Kind = ChangeKind.DriveLink, RequesterId = user.UserId!,
             SubjectId = input.SubjectId, ParentResourceId = input.ParentResourceId, Title = input.Title.Trim(),
-            Description = input.Description?.Trim(), Category = input.Category, AcademicYear = input.AcademicYear,
+            Description = input.Description?.Trim(), Category = categoryCode, AcademicYear = input.AcademicYear,
             ExternalUrl = input.Url.Trim(), CreatedAt = DateTime.UtcNow };
         db.ResourceChangeRequests.Add(row);
         await db.SaveChangesAsync(ct);
         await notifications.NotifyReviewersAsync(row.SubjectId, user.UserId, NotificationKind.ResourceRequest,
             "\u0637\u0644\u0628 \u0645\u0631\u0627\u062c\u0639\u0629 \u062c\u062f\u064a\u062f", $"\u0641\u064a \u0637\u0644\u0628 \u0646\u0634\u0631 \u0631\u0627\u0628\u0637 \u062c\u062f\u064a\u062f: {row.Title}", "#admin/changes", ct);
+        return new ChangeReceipt(row.Id, row.Status.ToString());
+    }
+
+    public async Task<Result<ChangeReceipt>> ReplaceFileAsync(int id, Stream content, string fileName, string contentType, long length, CancellationToken ct)
+    {
+        if (!user.IsAuthenticated || string.IsNullOrWhiteSpace(user.UserId)) return Error.Unauthorized();
+        var resource = await db.Resources.AsNoTracking().SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (resource is null) return Error.NotFound("resource_not_found", "Resource not found.");
+        if (resource.ExternalUrl is not null)
+            return Error.Validation(new Dictionary<string, string[]> { ["file"] = ["File replacement is only supported for uploaded files, not Google Drive links."] });
+        var isOwner = string.Equals(resource.UploadedById, user.UserId, StringComparison.Ordinal);
+        var canReview = await CanReviewSubjectAsync(resource.SubjectId, ct);
+        if (!isOwner && !canReview) return Error.Forbidden();
+
+        var ext = Path.GetExtension(fileName);
+        if (!Extensions.Contains(ext) || Path.GetFileName(fileName).Length > 255 || contentType?.Length > 100 ||
+            length <= 0 || length > Limits.MaxFileSizeBytes)
+            return Error.Validation(new Dictionary<string, string[]> { ["file"] = ["Invalid file. Supported types: PDF, HTML, JPG, PNG, WEBP up to 3 MiB."] });
+
+        if (user.IsAdmin || (user.IsCohortAdmin && (isOwner || canReview)))
+        {
+            var replaced = await resources.ReplaceStoredFileAsync(id, content, fileName, contentType ?? string.Empty, length, ct);
+            return replaced.IsSuccess
+                ? new ChangeReceipt(0, ChangeStatus.Approved.ToString(), replaced.Value.Id)
+                : replaced.Error!;
+        }
+
+        if (await db.ResourceChangeRequests.AnyAsync(r => r.Kind == ChangeKind.ReplaceFile && r.ResourceId == id &&
+                (r.Status == ChangeStatus.Pending || r.Status == ChangeStatus.Processing), ct))
+            return Error.Conflict("pending_replace", "A file replacement request is already pending for this resource.");
+
+        var path = $"moderation/{Guid.NewGuid():N}{ext.ToLowerInvariant()}";
+        await storage.SaveAsync(content, path, ct);
+        var row = new ResourceChangeRequest
+        {
+            Kind = ChangeKind.ReplaceFile,
+            RequesterId = user.UserId!,
+            ResourceId = id,
+            SubjectId = resource.SubjectId,
+            Title = resource.Title,
+            Description = resource.Description,
+            Category = resource.Category,
+            AcademicYear = resource.AcademicYear,
+            FileName = Path.GetFileName(fileName),
+            ContentType = contentType,
+            Length = length,
+            StoredPath = path,
+            CreatedAt = DateTime.UtcNow
+        };
+        try { db.ResourceChangeRequests.Add(row); await db.SaveChangesAsync(ct); }
+        catch { await storage.DeleteAsync(path, CancellationToken.None); throw; }
+        await notifications.NotifyReviewersAsync(row.SubjectId, user.UserId, NotificationKind.ResourceRequest,
+            "\u0637\u0644\u0628 \u0627\u0633\u062a\u0628\u062f\u0627\u0644 \u0645\u0644\u0641", $"\u0641\u064a \u0637\u0644\u0628 \u0627\u0633\u062a\u0628\u062f\u0627\u0644 \u0645\u0644\u0641: {row.Title}", "#admin/changes", ct);
         return new ChangeReceipt(row.Id, row.Status.ToString());
     }
 
@@ -189,6 +260,11 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
                 Result result;
                 if (row.Kind == ChangeKind.Delete)
                     result = await resources.DeleteAsync(row.ResourceId!.Value, ct);
+                else if (row.Kind == ChangeKind.ReplaceFile)
+                {
+                    await using var stream = await storage.OpenReadAsync(row.StoredPath!, ct);
+                    result = await resources.ReplaceStoredFileAsync(row.ResourceId!.Value, stream, row.FileName!, row.ContentType!, row.Length, ct);
+                }
                 else if (row.Kind == ChangeKind.DriveLink)
                     result = await resources.PublishDriveLinkAsync(new DriveLinkUpload(row.Title, row.Description, row.Category,
                         row.AcademicYear, row.SubjectId, row.ExternalUrl!, row.ParentResourceId), row.RequesterId, user.UserId, ct);

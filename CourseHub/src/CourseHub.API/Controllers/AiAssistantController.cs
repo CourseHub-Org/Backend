@@ -10,7 +10,7 @@ using Microsoft.AspNetCore.RateLimiting;
 namespace CourseHub.Controllers;
 
 [Route("api/ai-assistant")]
-[Authorize(Roles = Roles.Student + "," + Roles.Admin + "," + Roles.CohortAdmin)]
+[Authorize(Roles = Roles.UploaderRoles)]
 [EnableRateLimiting("ai-assistant")]
 public sealed class AiAssistantController(GeminiAiService service, IConfiguration configuration, ILogger<AiAssistantController> logger) : ApiControllerBase
 {

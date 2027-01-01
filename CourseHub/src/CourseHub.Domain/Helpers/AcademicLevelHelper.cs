@@ -8,19 +8,32 @@ public static class AcademicLevelHelper
 
     /// <summary>
     /// Computes a student's academic standing from enrollment year.
-    /// The academic year advances annually after June (starting July 1, month &gt; 6).
-    /// Level is capped at 4; beyond level 4 the student is considered graduated
-    /// with GraduationYear = enrollmentYear + 4.
+    /// The academic year advances annually after June, using Africa/Cairo time.
+    /// Level is capped at 4; beyond level 4 the student is graduated
+    /// and GraduationYear is enrollmentYear + 4 (the graduation batch).
     /// </summary>
     public static AcademicStanding Calculate(short enrollmentYear, DateTimeOffset now)
     {
-        var academicYear = now.Month > 6 ? now.Year : now.Year - 1;
+        var local = TimeZoneInfo.ConvertTime(now, CairoTimeZone());
+        var academicYear = local.Month > 6 ? local.Year : local.Year - 1;
         var rawLevel = academicYear - enrollmentYear + 1;
         var level = Math.Clamp(rawLevel, 1, MaxLevel);
         var isGraduated = rawLevel > MaxLevel;
         var graduationYear = (short)(enrollmentYear + MaxLevel);
         return new AcademicStanding(level, isGraduated, graduationYear);
     }
+
+    public static (int? Level, bool IsGraduated, short? GraduationYear) Describe(short? enrollmentYear, DateTimeOffset now)
+    {
+        if (enrollmentYear is null) return (null, false, null);
+        var standing = Calculate(enrollmentYear.Value, now);
+        return (standing.Level, standing.IsGraduated, standing.IsGraduated ? standing.GraduationYear : null);
+    }
+
+    private static TimeZoneInfo CairoTimeZone() =>
+        TimeZoneInfo.TryFindSystemTimeZoneById("Africa/Cairo", out var cairo)
+            ? cairo
+            : TimeZoneInfo.FindSystemTimeZoneById("Egypt Standard Time");
 
     public static AcademicStanding Calculate(short enrollmentYear, DateTime utcNow) =>
         Calculate(enrollmentYear, new DateTimeOffset(DateTime.SpecifyKind(utcNow, DateTimeKind.Utc)));

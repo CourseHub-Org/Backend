@@ -13,7 +13,7 @@ public interface IRepository<T> where T : class
 }
 
 public sealed record SubjectFilter(byte? Level = null, byte? Semester = null, int? SpecializationId = null, bool IncludeInactive = false);
-public sealed record ResourceSearchCriteria(string? Query, int? SubjectId, ResourceCategory? Category, SortOrder Order, int Page, int PageSize, bool IncludeInactiveSubjects = false);
+public sealed record ResourceSearchCriteria(string? Query, int? SubjectId, string? Category, SortOrder Order, int Page, int PageSize, bool IncludeInactiveSubjects = false);
 
 public interface ISpecializationRepository : IRepository<Specialization>
 {
@@ -65,6 +65,13 @@ public interface IUserRepository
     Task RemoveBlacklistedEmailAsync(string normalizedEmail, CancellationToken ct);
 }
 
+public interface IFileTypeRepository : IRepository<FileType>
+{
+    Task<IReadOnlyList<FileType>> ListAsync(CancellationToken ct);
+    Task<FileType?> FindByCodeAsync(string code, CancellationToken ct);
+    Task<bool> CodeExistsAsync(string code, int? excludeId, CancellationToken ct);
+    Task<bool> IsInUseAsync(string code, CancellationToken ct);
+}
 public interface IPendingRegistrationRepository
 {
     Task<PendingRegistration?> FindByEmailAsync(string email, CancellationToken ct);
@@ -81,6 +88,7 @@ public interface IUnitOfWork
     IResourceRepository Resources { get; }
     IUserRepository Users { get; }
     IPendingRegistrationRepository PendingRegistrations { get; }
+    IFileTypeRepository FileTypes { get; }
     Task<int> SaveChangesAsync(CancellationToken ct);
     Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct);
 }

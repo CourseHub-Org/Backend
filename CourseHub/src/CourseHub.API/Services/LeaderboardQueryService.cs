@@ -13,7 +13,7 @@ public sealed class LeaderboardQueryService(AppDbContext db)
     {
         var students = db.Users.AsNoTracking().Where(u => u.EmailConfirmed && u.IsActive && !u.IsBanned &&
             db.UserRoles.Any(ur => ur.UserId == u.Id && db.Roles.Any(r => r.Id == ur.RoleId &&
-                (r.Name == Roles.Student || r.Name == Roles.CohortAdmin || r.Name == Roles.Admin))));
+                (r.Name == Roles.Student || r.Name == Roles.Graduated || r.Name == Roles.CohortAdmin || r.Name == Roles.Admin))));
         if (cohort)
         {
             var me = await db.Users.AsNoTracking().Where(u => u.Id == userId)

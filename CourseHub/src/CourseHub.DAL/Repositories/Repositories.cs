@@ -79,7 +79,7 @@ public sealed class ResourceRepository(AppDbContext db) : Repository<Resource>(d
         var query = Db.Resources.AsNoTracking().Include(x => x.Subject).Include(x => x.UploadedBy).Include(x => x.ApprovedBy).AsQueryable();
         if (!c.IncludeInactiveSubjects) query = query.Where(x => x.Subject.IsActive);
         if (c.SubjectId.HasValue) query = query.Where(x => x.SubjectId == c.SubjectId.Value);
-        if (c.Category.HasValue) query = query.Where(x => x.Category == c.Category.Value);
+        if (!string.IsNullOrWhiteSpace(c.Category)) query = query.Where(x => x.Category == c.Category);
         if (!string.IsNullOrWhiteSpace(c.Query))
         {
             var escaped = c.Query.Trim().Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_").Replace("[", "\\[");
@@ -106,10 +106,10 @@ public sealed class UserRepository(AppDbContext db) : IUserRepository
     public Task<ApplicationUser?> FindByStudentCodeAsync(string code, CancellationToken ct) => Db.Users.Include(x => x.Specialization).FirstOrDefaultAsync(x => x.StudentCode == code, ct);
     public async Task<IReadOnlyList<ApplicationUser>> ListStudentsAsync(short? enrollmentYear, CancellationToken ct)
     {
-        var studentRoleId = await Db.Roles.Where(x => x.NormalizedName == "STUDENT").Select(x => x.Id).FirstOrDefaultAsync(ct);
-        if (studentRoleId is null) return [];
+        var studentRoleIds = await Db.Roles.Where(x => x.NormalizedName == "STUDENT" || x.NormalizedName == "GRADUATED").Select(x => x.Id).ToListAsync(ct);
+        if (studentRoleIds.Count == 0) return [];
         var query = Db.Users.AsNoTracking().Include(x => x.Specialization)
-            .Where(x => x.EmailConfirmed && Db.UserRoles.Any(role => role.UserId == x.Id && role.RoleId == studentRoleId));
+            .Where(x => x.EmailConfirmed && Db.UserRoles.Any(role => role.UserId == x.Id && studentRoleIds.Contains(role.RoleId)));
         if (enrollmentYear.HasValue) query = query.Where(x => x.EnrollmentYear == enrollmentYear.Value);
         return await query.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.Id).ToListAsync(ct);
     }
@@ -210,6 +210,23 @@ public sealed class PendingRegistrationRepository(AppDbContext db) : IPendingReg
         // a fresh code from the recovery link. Discard abandoned registrations after
         // seven days instead of deleting them when the ten-minute code expires.
         await db.PendingRegistrations.Where(x => x.CreatedAtUtc <= nowUtc.AddDays(-7)).ExecuteDeleteAsync(ct);
+}
+
+public sealed class FileTypeRepository(AppDbContext db) : Repository<FileType>(db), IFileTypeRepository
+{
+    public async Task<IReadOnlyList<FileType>> ListAsync(CancellationToken ct) =>
+        await Db.FileTypes.AsNoTracking().OrderBy(x => x.SortOrder).ThenBy(x => x.Label).ToListAsync(ct);
+
+    public Task<FileType?> FindByCodeAsync(string code, CancellationToken ct) =>
+        Db.FileTypes.AsNoTracking().FirstOrDefaultAsync(x => x.Code == code, ct);
+
+    public Task<bool> CodeExistsAsync(string code, int? excludeId, CancellationToken ct) =>
+        Db.FileTypes.AnyAsync(x => x.Code == code && (!excludeId.HasValue || x.Id != excludeId), ct);
+
+    public async Task<bool> IsInUseAsync(string code, CancellationToken ct) =>
+        await Db.Resources.AnyAsync(x => x.Category == code, ct)
+        || await Db.ResourceChangeRequests.AnyAsync(x => x.Category == code &&
+            (x.Status == ChangeStatus.Pending || x.Status == ChangeStatus.Processing), ct);
 }
 
 

@@ -88,7 +88,7 @@ public sealed class ResourceChangeRequestConfiguration : IEntityTypeConfiguratio
         b.HasKey(x => x.Id);
         b.Property(x => x.Kind).HasConversion<string>().HasMaxLength(20);
         b.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
-        b.Property(x => x.Category).HasConversion<string>().HasMaxLength(30);
+        b.Property(x => x.Category).HasMaxLength(30).IsRequired();
         b.Property(x => x.Title).HasMaxLength(200).IsRequired();
         b.Property(x => x.Description).HasMaxLength(1000);
         b.Property(x => x.FileName).HasMaxLength(255);
@@ -303,7 +303,7 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
     {
         b.ToTable("Resources", t =>
         {
-            t.HasCheckConstraint("CK_Resources_Category", "[Category] IN ('LectureNotes','Summary','PreviousExam','UserCreatedExam','QuestionBank','SolvedQuestions','Quiz','Assignment','AssignmentSolution','LabSheet','Material')");
+            // Allowed categories are the FileTypes catalog, managed by the super admin.
             // Resources has a database trigger enforcing upload quotas. SQL Server
             // rejects OUTPUT without INTO on tables with enabled triggers (error 334).
             t.UseSqlOutputClause(false);
@@ -312,7 +312,7 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
         b.Property(x => x.Title).HasMaxLength(200).IsRequired();
         b.Property<string>("NormalizedTitle").HasMaxLength(200).HasComputedColumnSql("UPPER(LTRIM(RTRIM([Title])))", stored: true);
         b.Property(x => x.Description).HasMaxLength(1000);
-        b.Property(x => x.Category).HasConversion<string>().HasMaxLength(30).IsRequired();
+        b.Property(x => x.Category).HasMaxLength(30).IsRequired();
         b.Property(x => x.OriginalFileName).HasMaxLength(255).IsRequired();
         b.Property(x => x.StoredFileName).HasMaxLength(255).IsRequired();
         b.Property(x => x.ContentType).HasMaxLength(100).IsRequired();
@@ -331,6 +331,18 @@ public sealed class ResourceConfiguration : IEntityTypeConfiguration<Resource>
         b.HasOne(x => x.Subject).WithMany(x => x.Resources).HasForeignKey(x => x.SubjectId).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.UploadedBy).WithMany(x => x.UploadedResources).HasForeignKey(x => x.UploadedById).OnDelete(DeleteBehavior.Restrict);
         b.HasOne(x => x.ApprovedBy).WithMany().HasForeignKey(x => x.ApprovedById).OnDelete(DeleteBehavior.NoAction);
+    }
+}
+
+public sealed class FileTypeConfiguration : IEntityTypeConfiguration<FileType>
+{
+    public void Configure(EntityTypeBuilder<FileType> b)
+    {
+        b.ToTable("FileTypes");
+        b.HasKey(x => x.Id);
+        b.Property(x => x.Code).HasMaxLength(30).IsRequired();
+        b.Property(x => x.Label).HasMaxLength(80).IsRequired();
+        b.HasIndex(x => x.Code).IsUnique();
     }
 }
 

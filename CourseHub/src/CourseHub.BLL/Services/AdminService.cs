@@ -6,6 +6,7 @@ using CourseHub.BLL.DTOs.Auth;
 using CourseHub.BLL.Results;
 using CourseHub.Domain.Constants;
 using CourseHub.Domain.Entities;
+using CourseHub.Domain.Helpers;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.Extensions.Logging;
 using CourseHub.BLL.Validators;
@@ -102,8 +103,8 @@ public sealed class AdminService(
         if (errors.Count > 0) return Error.Validation(errors);
 
         var now = timeProvider.GetUtcNow();
-        var currentAcademicYear = now.Month >= 9 ? now.Year : now.Year - 1;
-        var level = Math.Clamp(currentAcademicYear - request.EnrollmentYear + 1, 1, 4);
+        var (levelValue, isGraduated, graduationYear) = AcademicLevelHelper.Describe(request.EnrollmentYear, now);
+        var level = levelValue ?? 1;
         Specialization? specialization = null;
         if (level >= 3)
         {
@@ -145,7 +146,8 @@ public sealed class AdminService(
         var spec = specialization is null ? null : new SpecializationSummary(specialization.Id, specialization.Name, specialization.Code);
         return Result<ManagedStudentDto>.Success(new ManagedStudentDto(
             user.Id, user.FullName, user.Email ?? string.Empty, user.StudentCode ?? string.Empty,
-            user.EnrollmentYear ?? 0, level, user.IsActive, 0, spec, user.IsBanned, user.IsIpBanned, false, null));
+            user.EnrollmentYear ?? 0, level, user.IsActive, 0, spec, user.IsBanned, user.IsIpBanned, false, null,
+            isGraduated, graduationYear, Roles.Student));
     }
 
     public async Task<Result<UserDto>> PromoteStudentToCohortAdminAsync(PromoteCohortAdminRequest request, CancellationToken ct)
@@ -156,14 +158,19 @@ public sealed class AdminService(
             return Error.Validation(new Dictionary<string, string[]> { ["studentCode"] = ["Student code must be exactly 8 digits."] });
 
         var student = await work.Users.FindByStudentCodeAsync(code, ct);
-        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed)
+            return Error.NotFound(ErrorCodes.NotFound, "No student was found with this code.");
+        var isStudent = await users.IsInRoleAsync(student, Roles.Student);
+        var isGraduatedRole = await users.IsInRoleAsync(student, Roles.Graduated);
+        if (!isStudent && !isGraduatedRole)
             return Error.NotFound(ErrorCodes.NotFound, "No student was found with this code.");
         if (await users.IsInRoleAsync(student, Roles.CohortAdmin))
             return Error.Conflict("already_cohort_admin", "This student is already a cohort administrator.");
 
+        var previousRole = isGraduatedRole ? Roles.Graduated : Roles.Student;
         var added = await users.AddToRoleAsync(student, Roles.CohortAdmin);
         if (!added.Succeeded) return Error.Unexpected();
-        var removed = await users.RemoveFromRoleAsync(student, Roles.Student);
+        var removed = await users.RemoveFromRoleAsync(student, previousRole);
         if (!removed.Succeeded)
         {
             await users.RemoveFromRoleAsync(student, Roles.CohortAdmin);
@@ -323,17 +330,21 @@ public sealed class AdminService(
         }
         var rows = await work.Users.ListStudentsAsync(enrollmentYear, ct);
         var counts = await work.Users.GetUploadCountsAsync(rows.Select(x => x.Id).ToArray(), ct);
+        var graduatedIds = (await users.GetUsersInRoleAsync(Roles.Graduated)).Select(x => x.Id).ToHashSet(StringComparer.Ordinal);
         var now = timeProvider.GetUtcNow();
-        var currentAcademicYear = now.Month >= 9 ? now.Year : now.Year - 1;
         IReadOnlyList<ManagedStudentDto> result = rows.Select(user =>
         {
-            var level = Math.Clamp(currentAcademicYear - (user.EnrollmentYear ?? currentAcademicYear) + 1, 1, 4);
+            var (levelValue, isGraduated, graduationYear) = AcademicLevelHelper.Describe(user.EnrollmentYear, now);
             var specialization = user.Specialization is null ? null : new SpecializationSummary(
                 user.Specialization.Id, user.Specialization.Name, user.Specialization.Code);
+            var role = graduatedIds.Contains(user.Id) ? Roles.Graduated : Roles.Student;
             return new ManagedStudentDto(user.Id, user.FullName, user.Email ?? string.Empty,
-                user.StudentCode ?? string.Empty, user.EnrollmentYear ?? 0, level, user.IsActive,
+                user.StudentCode ?? string.Empty, user.EnrollmentYear ?? 0, levelValue ?? 1, user.IsActive,
                 counts.GetValueOrDefault(user.Id), specialization, user.IsBanned, user.IsIpBanned,
-                !string.IsNullOrWhiteSpace(user.LastKnownIpAddress), currentUser.IsAdmin ? user.LastKnownIpAddress : null);
+                !string.IsNullOrWhiteSpace(user.LastKnownIpAddress), currentUser.IsAdmin ? user.LastKnownIpAddress : null,
+                isGraduated || role == Roles.Graduated,
+                isGraduated ? graduationYear : (user.EnrollmentYear.HasValue ? (short)(user.EnrollmentYear.Value + AcademicLevelHelper.MaxLevel) : null),
+                role);
         }).ToArray();
         return Result<IReadOnlyList<ManagedStudentDto>>.Success(result);
     }
@@ -412,7 +423,10 @@ public sealed class AdminService(
     {
         if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
         var student = await users.FindByIdAsync(studentId);
-        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed)
+            return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
+        var isGraduatedRole = await users.IsInRoleAsync(student, Roles.Graduated);
+        if (!isGraduatedRole && !await users.IsInRoleAsync(student, Roles.Student))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
         if (currentUser.IsCohortAdmin && (!currentUser.EnrollmentYear.HasValue || student.EnrollmentYear != currentUser.EnrollmentYear))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
@@ -420,22 +434,25 @@ public sealed class AdminService(
         var profile = await work.Users.GetWithSpecializationAsync(student.Id, ct);
         var user = profile ?? student;
         var now = timeProvider.GetUtcNow();
-        var currentAcademicYear = now.Month >= 9 ? now.Year : now.Year - 1;
-        var level = Math.Clamp(currentAcademicYear - (user.EnrollmentYear ?? currentAcademicYear) + 1, 1, 4);
+        var (levelValue, isGraduated, graduationYear) = AcademicLevelHelper.Describe(user.EnrollmentYear, now);
         var specialization = user.Specialization is null ? null : new SpecializationSummary(
             user.Specialization.Id, user.Specialization.Name, user.Specialization.Code);
         var uploadCount = await work.Users.CountUploadedResourcesAsync(user.Id, ct);
+        var role = isGraduatedRole ? Roles.Graduated : Roles.Student;
         return Result<ManagedStudentDto>.Success(new ManagedStudentDto(
             user.Id, user.FullName, user.Email ?? string.Empty, user.StudentCode ?? string.Empty,
-            user.EnrollmentYear ?? 0, level, user.IsActive, uploadCount, specialization, user.IsBanned, user.IsIpBanned,
-            !string.IsNullOrWhiteSpace(user.LastKnownIpAddress), currentUser.IsAdmin ? user.LastKnownIpAddress : null));
+            user.EnrollmentYear ?? 0, levelValue ?? 1, user.IsActive, uploadCount, specialization, user.IsBanned, user.IsIpBanned,
+            !string.IsNullOrWhiteSpace(user.LastKnownIpAddress), currentUser.IsAdmin ? user.LastKnownIpAddress : null,
+            isGraduated || isGraduatedRole,
+            isGraduated ? graduationYear : (isGraduatedRole && user.EnrollmentYear.HasValue ? (short)(user.EnrollmentYear.Value + AcademicLevelHelper.MaxLevel) : null),
+            role));
     }
 
     public async Task<Result> SetStudentActiveAsync(string studentId, bool isActive, CancellationToken ct)
     {
         if (!currentUser.IsAdmin && !currentUser.IsCohortAdmin) return Error.Forbidden();
         var student = await users.FindByIdAsync(studentId);
-        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed || (!await users.IsInRoleAsync(student, Roles.Student) && !await users.IsInRoleAsync(student, Roles.Graduated)))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
         if (currentUser.IsCohortAdmin && (!currentUser.EnrollmentYear.HasValue || student.EnrollmentYear != currentUser.EnrollmentYear))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
@@ -450,7 +467,7 @@ public sealed class AdminService(
     {
         if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
         var student = await users.FindByIdAsync(studentId);
-        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed || (!await users.IsInRoleAsync(student, Roles.Student) && !await users.IsInRoleAsync(student, Roles.Graduated)))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
 
         if (isBanned && banIp && string.IsNullOrWhiteSpace(student.LastKnownIpAddress))
@@ -470,7 +487,7 @@ public sealed class AdminService(
     {
         if (!currentUser.IsAdmin || currentUser.IsCohortAdmin) return Error.Forbidden();
         var student = await users.FindByIdAsync(studentId);
-        if (student is null || !student.EmailConfirmed || !await users.IsInRoleAsync(student, Roles.Student))
+        if (student is null || !student.EmailConfirmed || (!await users.IsInRoleAsync(student, Roles.Student) && !await users.IsInRoleAsync(student, Roles.Graduated)))
             return Error.NotFound(ErrorCodes.NotFound, "The student was not found.");
 
         var resources = await work.Resources.ListByUploaderAsync(student.Id, ct);
@@ -504,12 +521,13 @@ public sealed class AdminService(
     private UserDto ToDto(ApplicationUser user, string role, Specialization? specialization, int uploadedFileCount = 0)
     {
         var now = timeProvider.GetUtcNow();
-        int? level = user.EnrollmentYear is null ? null : Math.Clamp((now.Month >= 9 ? now.Year : now.Year - 1) - user.EnrollmentYear.Value + 1, 1, 4);
+        var (level, isGraduated, graduationYear) = AcademicLevelHelper.Describe(user.EnrollmentYear, now);
         var spec = specialization is null ? null : new SpecializationSummary(specialization.Id, specialization.Name, specialization.Code);
         var displayRole = role == Roles.CohortAdmin ? Roles.Admin : role;
         var scope = role == Roles.CohortAdmin ? "Cohort" : role == Roles.Admin ? "System" : null;
         return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole,
-            user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadedFileCount);
+            user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadedFileCount,
+            user.PasswordHash is not null, false, isGraduated, graduationYear);
     }
 
     private async Task<bool> RevokeSessionsAsync(ApplicationUser user, CancellationToken ct)

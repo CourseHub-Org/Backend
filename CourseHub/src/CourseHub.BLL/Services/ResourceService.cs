@@ -42,9 +42,9 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     private async Task<Result<ResourceDto>> AddDriveLinkCoreAsync(DriveLinkUpload request, string? authorId, string? approvedById, CancellationToken ct)
     {
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
-        if (currentUser.Role != Roles.Student && currentUser.Role != Roles.Admin && !currentUser.IsCohortAdmin) return Error.Forbidden();
-        var errors = ValidateMetadata(request.Title, request.Description, request.Category, request.AcademicYear,
-            "Academic year is invalid.");
+        if (!CanContribute()) return Error.Forbidden();
+        var (errors, category) = await ValidateMetadataAsync(request.Title, request.Description, request.Category, request.AcademicYear,
+            "Academic year is invalid.", null, ct);
         if (!TryGetDriveUri(request.Url, out var url))
             errors["url"] = ["Enter a Google Drive link from drive.google.com."];
         if (errors.Count > 0) return Error.Validation(errors);
@@ -63,7 +63,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (await work.Resources.HashExistsAsync(request.SubjectId, hash, ct)) return Error.Conflict(ErrorCodes.DuplicateResource, "This link already exists in this subject.");
         var resource = new Resource
         {
-            Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
+            Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = category,
             AcademicYear = request.AcademicYear, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId,
             UploadedById = authorId!, ApprovedById = approvedById, UploadedAt = timeProvider.GetUtcNow().UtcDateTime,
             ExternalUrl = link, OriginalFileName = "Google Drive", StoredFileName = $"links/{Guid.NewGuid():N}",
@@ -85,7 +85,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         return await SearchAsync(null, order, subjectId, null, page, pageSize, isAdmin, ct);
     }
 
-    public async Task<Result<PagedResult<ResourceDto>>> SearchAsync(string? query, string? order, int? subjectId, ResourceCategory? category, int page, int pageSize, bool isAdmin, CancellationToken ct)
+    public async Task<Result<PagedResult<ResourceDto>>> SearchAsync(string? query, string? order, int? subjectId, string? category, int page, int pageSize, bool isAdmin, CancellationToken ct)
     {
         if (!Enum.TryParse<SortOrder>(order ?? "desc", true, out var sort))
             return new Error(ErrorCodes.InvalidSortOrder, "Order must be 'asc' or 'desc'.", ErrorType.Validation);
@@ -112,11 +112,9 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     private async Task<Result<ResourceDto>> UploadCoreAsync(ResourceUpload request, string? authorId, string? approvedById, CancellationToken ct)
     {
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
-        if (!string.Equals(currentUser.Role, Roles.Student, StringComparison.Ordinal)
-            && !string.Equals(currentUser.Role, Roles.Admin, StringComparison.Ordinal)
-            && !currentUser.IsCohortAdmin) return Error.Forbidden();
-        var errors = ValidateMetadata(request.Title, request.Description, request.Category, request.AcademicYear,
-            "Enter a four-digit academic year between 2000 and next year.");
+        if (!CanContribute()) return Error.Forbidden();
+        var (errors, category) = await ValidateMetadataAsync(request.Title, request.Description, request.Category, request.AcademicYear,
+            "Enter a four-digit academic year between 2000 and next year.", null, ct);
         if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF, HTML, or image file is required.", ErrorType.Validation);
         if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
         var currentUploadBytes = await work.Resources.SumFileSizesByUploaderAsync(authorId!, ct);
@@ -163,7 +161,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         await storage.SaveAsync(stream, relative, ct);
         var resource = new Resource
         {
-            Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = request.Category,
+            Title = request.Title.Trim(), Description = request.Description?.Trim(), Category = category,
             AcademicYear = request.AcademicYear, OriginalFileName = safeName, StoredFileName = relative,
             ContentType = isPdf ? PdfContentType : isImage ? imageType.ContentType : DownloadContentType, FileSize = bytes.LongLength, ContentHash = hash, UploadedAt = now,
             UploadedById = authorId!, ApprovedById = approvedById, SubjectId = request.SubjectId, ParentResourceId = request.ParentResourceId
@@ -197,12 +195,12 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     public async Task<Result<ResourceDto>> UpdateMetadataAsync(int id, ResourceMetadataUpdate request, CancellationToken ct)
     {
         if (!currentUser.IsAuthenticated) return Error.Unauthorized();
-        var errors = ValidateMetadata(request.Title, request.Description, request.Category, request.AcademicYear,
-            "Enter a four-digit academic year between 2000 and next year.");
-        if (errors.Count > 0) return Error.Validation(errors);
         var resource = await work.Resources.GetTrackedAsync(id, ct);
         if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
         if (!await CanManageAsync(resource, ct)) return Error.Forbidden();
+        var (errors, category) = await ValidateMetadataAsync(request.Title, request.Description, request.Category, request.AcademicYear,
+            "Enter a four-digit academic year between 2000 and next year.", resource.Category, ct);
+        if (errors.Count > 0) return Error.Validation(errors);
         if (request.IsWebOnly.HasValue && !currentUser.IsAdmin) return Error.Forbidden();
         if (request.IsWebOnly == true && resource.ExternalUrl is not null)
             return Error.Validation(new Dictionary<string, string[]> { ["isWebOnly"] = ["Web-only access is not supported for Google Drive links."] });
@@ -230,13 +228,93 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         resource.ContentHash = contentHash;
         resource.Title = request.Title.Trim();
         resource.Description = request.Description?.Trim();
-        resource.Category = request.Category;
+        resource.Category = category;
         resource.AcademicYear = request.AcademicYear;
         resource.SubjectId = request.SubjectId;
         if (request.IsWebOnly.HasValue) resource.IsWebOnly = request.IsWebOnly.Value;
         try { await work.SaveChangesAsync(ct); }
         catch (UniqueConstraintViolationException ex) when (ex.IndexName == "IX_Resources_SubjectId_NormalizedTitle") { return DuplicateTitle(); }
         var details = await work.Resources.GetWithDetailsAsync(id, ct);
+        return await MapAsync(details ?? resource, ct);
+    }
+
+    public async Task<Result<ResourceDto>> ReplaceStoredFileAsync(int id, Stream content, string fileName, string contentType, long length, CancellationToken ct)
+    {
+        if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return Error.Unauthorized();
+        var resource = await work.Resources.GetTrackedAsync(id, ct);
+        if (resource is null) return Error.NotFound(ErrorCodes.ResourceNotFound, "The resource was not found.");
+        if (!await CanManageAsync(resource, ct)) return Error.Forbidden();
+        if (resource.ExternalUrl is not null)
+            return Error.Validation(new Dictionary<string, string[]> { ["file"] = ["File replacement is only supported for uploaded files, not Google Drive links."] });
+        if (length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF, HTML, or image file is required.", ErrorType.Validation);
+        if (length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
+        var currentUploadBytes = await work.Resources.SumFileSizesByUploaderAsync(resource.UploadedById, ct);
+        if (currentUploadBytes - resource.FileSize + length > Limits.MaxUserUploadBytes)
+            return QuotaExceeded();
+
+        var extension = Path.GetExtension(fileName);
+        var isPdf = string.Equals(extension, ".pdf", StringComparison.OrdinalIgnoreCase);
+        var isHtml = string.Equals(extension, ".html", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(extension, ".htm", StringComparison.OrdinalIgnoreCase);
+        var isImage = ImageTypes.TryGetValue(extension, out var imageType);
+        if ((!isPdf && !isHtml && !isImage)
+            || (isPdf && !string.Equals(contentType, PdfContentType, StringComparison.OrdinalIgnoreCase))
+            || (isImage && !string.Equals(contentType, imageType.ContentType, StringComparison.OrdinalIgnoreCase)))
+            return new Error(ErrorCodes.UnsupportedFileType, "Only PDF, HTML, JPG, PNG, and WEBP files are supported.", ErrorType.UnsupportedMediaType);
+
+        await using var buffer = new MemoryStream((int)Math.Min(length, int.MaxValue));
+        await content.CopyToAsync(buffer, ct);
+        var bytes = buffer.ToArray();
+        if (bytes.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
+        if (currentUploadBytes - resource.FileSize + bytes.LongLength > Limits.MaxUserUploadBytes)
+            return QuotaExceeded();
+        if (isPdf && (bytes.Length < 5 || !bytes.AsSpan(0, 5).SequenceEqual("%PDF-"u8)))
+            return new Error(ErrorCodes.InvalidPdfSignature, "The file does not have a valid PDF signature.", ErrorType.UnsupportedMediaType);
+        if (isImage && !HasValidImageSignature(bytes, imageType.ContentType))
+            return new Error(ErrorCodes.UnsupportedFileType, "The image content does not match its file type.", ErrorType.UnsupportedMediaType);
+
+        var hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
+        if (await work.Resources.HashExistsAsync(resource.SubjectId, hash, ct, id))
+            return Error.Conflict(ErrorCodes.DuplicateResource, "A resource with the same content already exists in this subject.");
+
+        var now = timeProvider.GetUtcNow().UtcDateTime;
+        var storedExtension = isPdf ? ".pdf" : isHtml ? ".html" : imageType.Extension;
+        var relative = $"{now:yyyy}/{now:MM}/{Guid.NewGuid():N}{storedExtension}";
+        var safeName = SanitizeFileName(fileName);
+        var previousStored = resource.StoredFileName;
+        await using var stream = new MemoryStream(bytes, writable: false);
+        await storage.SaveAsync(stream, relative, ct);
+
+        resource.OriginalFileName = safeName;
+        resource.StoredFileName = relative;
+        resource.ContentType = isPdf ? PdfContentType : isImage ? imageType.ContentType : DownloadContentType;
+        resource.FileSize = bytes.LongLength;
+        resource.ContentHash = hash;
+        try
+        {
+            await work.SaveChangesAsync(ct);
+        }
+        catch (UploadQuotaExceededException)
+        {
+            await storage.DeleteAsync(relative, ct);
+            return QuotaExceeded();
+        }
+        catch (UniqueConstraintViolationException)
+        {
+            await storage.DeleteAsync(relative, ct);
+            return Error.Conflict(ErrorCodes.DuplicateResource, "A resource with the same content already exists in this subject.");
+        }
+        catch
+        {
+            await storage.DeleteAsync(relative, ct);
+            throw;
+        }
+
+        try { await storage.DeleteAsync(previousStored, ct); }
+        catch (Exception ex) { logger.LogWarning(ex, "Could not remove replaced stored file for resource {ResourceId}", id); }
+
+        var details = await work.Resources.GetWithDetailsAsync(id, ct);
+        logger.LogInformation("Resource {ResourceId} file replaced by {UserId}, {FileSize} bytes", id, currentUser.UserId, resource.FileSize);
         return await MapAsync(details ?? resource, ct);
     }
 
@@ -289,6 +367,9 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         return Result.Success();
     }
 
+    private bool CanContribute() =>
+        currentUser.IsAdmin || currentUser.IsCohortAdmin || Roles.IsStudentAccount(currentUser.Role);
+
     private async Task<bool> CanManageAsync(Resource resource, CancellationToken ct)
     {
         if (!currentUser.IsAuthenticated || string.IsNullOrWhiteSpace(currentUser.UserId)) return false;
@@ -299,16 +380,31 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
 
     private static Error DuplicateTitle() => Error.Conflict(ErrorCodes.DuplicateResourceTitle, "A resource with this title already exists in this subject.");
 
-    private Dictionary<string, string[]> ValidateMetadata(string title, string? description, ResourceCategory category,
-        short? academicYear, string academicYearError)
+    private async Task<(Dictionary<string, string[]> Errors, string Category)> ValidateMetadataAsync(string title, string? description, string? category,
+        short? academicYear, string academicYearError, string? existingCategory, CancellationToken ct)
     {
         var errors = new Dictionary<string, string[]>();
         if (string.IsNullOrWhiteSpace(title) || title.Trim().Length > Limits.MaxResourceTitleLength)
             errors["title"] = ["العنوان مطلوب ولازم ميعديش 50 حرف."];
         if (description?.Length > 1000) errors["description"] = ["Description must not exceed 1000 characters."];
-        if (!Enum.IsDefined(category)) errors["category"] = ["Category is invalid."];
+        var code = category?.Trim() ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            errors["category"] = ["Category is required."];
+        }
+        else
+        {
+            var fileType = await work.FileTypes.FindByCodeAsync(code, ct);
+            var isUnchanged = existingCategory is not null && string.Equals(existingCategory, code, StringComparison.OrdinalIgnoreCase);
+            if (fileType is null || (!fileType.IsActive && !isUnchanged))
+                errors["category"] = ["Category is invalid."];
+            else if (fileType.IsAdminOnly && !currentUser.IsAdmin && !isUnchanged)
+                errors["category"] = ["Only super administrators can use this file type."];
+            else
+                code = fileType.Code;
+        }
         if (academicYear is short year && !IsValidAcademicYear(year)) errors["academicYear"] = [academicYearError];
-        return errors;
+        return (errors, code);
     }
 
     private static bool TryGetDriveUri(string? value, out Uri? url)

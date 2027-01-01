@@ -1,8 +1,6 @@
-using CourseHub.Domain.Enums;
-
 namespace CourseHub.Domain.Entities;
 
-public enum ChangeKind { Upload, DriveLink, Delete }
+public enum ChangeKind { Upload, DriveLink, Delete, ReplaceFile }
 public enum ChangeStatus { Pending, Processing, Approved, Rejected }
 
 public sealed class ResourceChangeRequest
@@ -16,7 +14,7 @@ public sealed class ResourceChangeRequest
     public int? ParentResourceId { get; set; }
     public string Title { get; set; } = string.Empty;
     public string? Description { get; set; }
-    public ResourceCategory Category { get; set; }
+    public string Category { get; set; } = string.Empty;
     public short? AcademicYear { get; set; }
     public string? FileName { get; set; }
     public string? ContentType { get; set; }

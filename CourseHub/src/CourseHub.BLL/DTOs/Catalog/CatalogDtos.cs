@@ -7,3 +7,5 @@ public sealed record SubjectRequest(string Code, string Name, string? Descriptio
 public sealed record SubjectSpecializationDto(int SpecializationId, string Name, string Code, byte Level, byte Semester);
 public sealed record SubjectDto(int Id, string Code, string Name, string? Description, bool IsActive, IReadOnlyList<SubjectSpecializationDto> Specializations);
 public sealed record SubjectDeleteOutcome(string Outcome);
+public sealed record FileTypeDto(int Id, string Code, string Label, int SortOrder, bool IsActive, bool IsBuiltIn, bool IsAdminOnly);
+public sealed record FileTypeRequest(string Code, string Label, int SortOrder, bool IsActive, bool IsAdminOnly);
