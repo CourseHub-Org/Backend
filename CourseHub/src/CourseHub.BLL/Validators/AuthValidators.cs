@@ -1,6 +1,7 @@
 using FluentValidation;
 using CourseHub.BLL.DTOs.Auth;
 using CourseHub.Domain.Constants;
+using CourseHub.Domain.Helpers;
 
 namespace CourseHub.BLL.Validators;
 
@@ -27,11 +28,8 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
             .WithMessage("Students in years 1 and 2 must not select a specialization. A specialization is required in years 3 and 4.");
     }
 
-    private static int GetCurrentLevel(short enrollmentYear, DateTime utcNow)
-    {
-        var academicYear = utcNow.Month >= 9 ? utcNow.Year : utcNow.Year - 1;
-        return Math.Clamp(academicYear - enrollmentYear + 1, 1, 4);
-    }
+    private static int GetCurrentLevel(short enrollmentYear, DateTime utcNow) =>
+        AcademicLevelHelper.GetLevel(enrollmentYear, utcNow);
 
     private static bool BeNameWithLettersAndDigits(string? name) =>
         !string.IsNullOrWhiteSpace(name) && System.Text.RegularExpressions.Regex.IsMatch(

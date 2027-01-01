@@ -5,6 +5,7 @@ using System.Text;
 using CourseHub.BLL.Abstractions;
 using CourseHub.BLL.Options;
 using CourseHub.Domain.Entities;
+using CourseHub.Domain.Helpers;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 
@@ -25,7 +26,7 @@ public sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider t
             new Claim(JwtRegisteredClaimNames.Name, user.FullName),
             new Claim("role", role),
             new Claim("enrollment_year", user.EnrollmentYear?.ToString() ?? string.Empty),
-            new Claim("suggested_level", user.EnrollmentYear is null ? string.Empty : Math.Clamp((now.Month >= 9 ? now.Year : now.Year - 1) - user.EnrollmentYear.Value + 1, 1, 4).ToString())
+            new Claim("suggested_level", user.EnrollmentYear is null ? string.Empty : AcademicLevelHelper.GetLevel(user.EnrollmentYear.Value, now).ToString())
         };
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(options.Value.Key));
         var token = new JwtSecurityToken(options.Value.Issuer, options.Value.Audience, claims, now, expiresAtUtc,
