@@ -1,5 +1,3 @@
-using CourseHub.Domain.Enums;
-
 namespace CourseHub.Domain.Entities;
 
 public sealed class Resource
@@ -7,7 +5,7 @@ public sealed class Resource
     public int Id { get; set; }
     public string Title { get; set; } = string.Empty;
     public string? Description { get; set; }
-    public ResourceCategory Category { get; set; }
+    public string Category { get; set; } = string.Empty;
     public short? AcademicYear { get; set; }
     public string OriginalFileName { get; set; } = string.Empty;
     public string StoredFileName { get; set; } = string.Empty;

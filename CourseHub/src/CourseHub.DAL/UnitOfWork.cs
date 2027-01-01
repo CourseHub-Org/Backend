@@ -6,13 +6,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CourseHub.DAL;
 
-public sealed class UnitOfWork(AppDbContext db, SpecializationRepository specializations, SubjectRepository subjects, ResourceRepository resources, UserRepository users, PendingRegistrationRepository pendingRegistrations) : IUnitOfWork
+public sealed class UnitOfWork(AppDbContext db, SpecializationRepository specializations, SubjectRepository subjects, ResourceRepository resources, UserRepository users, PendingRegistrationRepository pendingRegistrations, FileTypeRepository fileTypes) : IUnitOfWork
 {
     public ISpecializationRepository Specializations => specializations;
     public ISubjectRepository Subjects => subjects;
     public IResourceRepository Resources => resources;
     public IUserRepository Users => users;
     public IPendingRegistrationRepository PendingRegistrations => pendingRegistrations;
+    public IFileTypeRepository FileTypes => fileTypes;
     public async Task<IUnitOfWorkTransaction> BeginTransactionAsync(CancellationToken ct) =>
         new UnitOfWorkTransaction(await db.Database.BeginTransactionAsync(ct));
 
@@ -23,7 +24,8 @@ public sealed class UnitOfWork(AppDbContext db, SpecializationRepository special
         {
             var index = sql.Message.Contains("IX_Subjects_Code", StringComparison.OrdinalIgnoreCase) ? "IX_Subjects_Code"
                 : sql.Message.Contains("IX_Specializations_Code", StringComparison.OrdinalIgnoreCase) ? "IX_Specializations_Code"
-                : sql.Message.Contains("IX_Resources_SubjectId_ContentHash", StringComparison.OrdinalIgnoreCase) ? "IX_Resources_SubjectId_ContentHash" : "unique_constraint";
+                : sql.Message.Contains("IX_Resources_SubjectId_ContentHash", StringComparison.OrdinalIgnoreCase) ? "IX_Resources_SubjectId_ContentHash"
+                : sql.Message.Contains("IX_FileTypes_Code", StringComparison.OrdinalIgnoreCase) ? "IX_FileTypes_Code" : "unique_constraint";
             if (sql.Message.Contains("IX_Resources_SubjectId_NormalizedTitle", StringComparison.OrdinalIgnoreCase)) index = "IX_Resources_SubjectId_NormalizedTitle";
             throw new UniqueConstraintViolationException(index);
         }

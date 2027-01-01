@@ -12,8 +12,8 @@ public sealed class NotificationService(AppDbContext db, INotificationEmailQueue
         var recipientRoles = audience switch
         {
             "admins" => new[] { CourseHub.Domain.Constants.Roles.Admin, CourseHub.Domain.Constants.Roles.CohortAdmin },
-            "students" => new[] { CourseHub.Domain.Constants.Roles.Student },
-            _ => new[] { CourseHub.Domain.Constants.Roles.Student, CourseHub.Domain.Constants.Roles.Admin, CourseHub.Domain.Constants.Roles.CohortAdmin },
+            "students" => new[] { CourseHub.Domain.Constants.Roles.Student, CourseHub.Domain.Constants.Roles.Graduated },
+            _ => new[] { CourseHub.Domain.Constants.Roles.Student, CourseHub.Domain.Constants.Roles.Graduated, CourseHub.Domain.Constants.Roles.Admin, CourseHub.Domain.Constants.Roles.CohortAdmin },
         };
         var recipients = await (from user in db.Users.AsNoTracking()
             join userRole in db.UserRoles on user.Id equals userRole.UserId
@@ -121,10 +121,10 @@ public sealed class NotificationService(AppDbContext db, INotificationEmailQueue
             var cohorts = await db.Users.AsNoTracking().Where(u => cohortRoleIds.Contains(u.Id) && u.SpecializationId.HasValue && u.EnrollmentYear.HasValue)
                 .Select(u => new { u.Id, SpecializationId = u.SpecializationId!.Value, EnrollmentYear = u.EnrollmentYear!.Value })
                 .ToListAsync(ct);
-            var academicYear = DateTime.UtcNow.Month >= 9 ? DateTime.UtcNow.Year : DateTime.UtcNow.Year - 1;
+            var now = DateTimeOffset.UtcNow;
             recipients.AddRange(cohorts.Where(cohort => assignments.Any(assignment =>
             {
-                var level = Math.Clamp(academicYear - cohort.EnrollmentYear + 1, 1, 4);
+                var level = CourseHub.Domain.Helpers.AcademicLevelHelper.GetLevel(cohort.EnrollmentYear, now);
                 return assignment.SpecializationId == cohort.SpecializationId && assignment.Level == level;
             })).Select(cohort => cohort.Id));
         }

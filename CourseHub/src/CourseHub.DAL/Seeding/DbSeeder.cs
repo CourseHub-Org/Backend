@@ -2,6 +2,7 @@ using CourseHub.BLL.Options;
 using CourseHub.Domain.Constants;
 using CourseHub.Domain.Entities;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -9,6 +10,7 @@ using Microsoft.Extensions.Options;
 namespace CourseHub.DAL.Seeding;
 
 public sealed class DbSeeder(
+    AppDbContext db,
     RoleManager<IdentityRole> roles,
     UserManager<ApplicationUser> users,
     IPasswordHasher<ApplicationUser> hasher,
@@ -25,6 +27,8 @@ public sealed class DbSeeder(
                 var result = await roles.CreateAsync(new IdentityRole(name));
                 if (!result.Succeeded) throw new InvalidOperationException($"Could not create role {name}.");
             }
+
+        await SeedBuiltInFileTypesAsync(ct);
 
         var options = admin.Value;
         if (string.IsNullOrWhiteSpace(options.Email) || string.IsNullOrWhiteSpace(options.Password))
@@ -58,5 +62,30 @@ public sealed class DbSeeder(
         var assigned = await users.AddToRoleAsync(user, Roles.Admin);
         if (!assigned.Succeeded) throw new InvalidOperationException("Admin role assignment failed.");
         logger.LogInformation("Seeded administrator account {AdminEmail}", email);
+    }
+
+    private async Task SeedBuiltInFileTypesAsync(CancellationToken ct)
+    {
+        var existingCodes = await db.FileTypes
+            .AsNoTracking()
+            .Select(x => x.Code)
+            .ToListAsync(ct);
+        var existing = new HashSet<string>(existingCodes, StringComparer.OrdinalIgnoreCase);
+        var added = false;
+        foreach (var (code, label, sortOrder) in BuiltInFileTypes.All)
+        {
+            if (existing.Contains(code)) continue;
+            db.FileTypes.Add(new FileType
+            {
+                Code = code,
+                Label = label,
+                SortOrder = sortOrder,
+                IsActive = true,
+                IsBuiltIn = true,
+                IsAdminOnly = false
+            });
+            added = true;
+        }
+        if (added) await db.SaveChangesAsync(ct);
     }
 }

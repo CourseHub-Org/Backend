@@ -325,12 +325,8 @@ public sealed class AuthService(
         return address.ToString();
     }
 
-    private int GetCurrentLevel(short enrollmentYear)
-    {
-        var now = timeProvider.GetUtcNow();
-        var academicYear = now.Month >= 9 ? now.Year : now.Year - 1;
-        return Math.Clamp(academicYear - enrollmentYear + 1, 1, 4);
-    }
+    private int GetCurrentLevel(short enrollmentYear) =>
+        CourseHub.Domain.Helpers.AcademicLevelHelper.GetLevel(enrollmentYear, timeProvider.GetUtcNow());
 
     public async Task<Result<AuthSession>> LoginAsync(LoginRequest request, string? ip, CancellationToken ct)
     {
@@ -355,9 +351,9 @@ public sealed class AuthService(
         if (check.IsLockedOut) return new Error(ErrorCodes.LockedOut, "Too many failed attempts. Try again later.", ErrorType.Locked);
         if (!check.Succeeded) return Error.Unauthorized(ErrorCodes.InvalidCredentials, "Email or password is incorrect.");
         if (!GmailAddress.IsValid(user.Email) &&
-            (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.CohortAdmin)))
+            (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.Graduated) || await users.IsInRoleAsync(user, Domain.Constants.Roles.CohortAdmin)))
             return Error.Forbidden("gmail_required", "Student and cohort administrator accounts must use a @gmail.com address.");
-        if (!user.EmailConfirmed && await users.IsInRoleAsync(user, Domain.Constants.Roles.Student))
+        if (!user.EmailConfirmed && (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.Graduated)))
             return Error.Forbidden("email_not_verified", "Verify your email before signing in.");
         if (normalizedIp is not null)
         {
@@ -406,7 +402,7 @@ public sealed class AuthService(
             return GoogleSignInOutcomeResult(new GoogleSignInOutcome(true, identity.Email, identity.FullName, null));
         if (!user.IsActive || user.IsBanned) return Error.Forbidden(user.IsBanned ? "account_banned" : ErrorCodes.AccountDisabled, "This account is disabled.");
         if (!GmailAddress.IsValid(user.Email) &&
-            (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.CohortAdmin)))
+            (await users.IsInRoleAsync(user, Domain.Constants.Roles.Student) || await users.IsInRoleAsync(user, Domain.Constants.Roles.Graduated) || await users.IsInRoleAsync(user, Domain.Constants.Roles.CohortAdmin)))
             return Error.Forbidden("gmail_required", "Student and cohort administrator accounts must use a @gmail.com address.");
 
         if (normalizedIp is not null)
@@ -635,11 +631,13 @@ public sealed class AuthService(
 
     private static UserDto ToDto(ApplicationUser user, string role, Specialization? specialization, DateTimeOffset now, int uploadCount = 0, bool isGoogleAccount = false)
     {
-        int? level = user.EnrollmentYear is null ? null : Math.Clamp((now.Month >= 9 ? now.Year : now.Year - 1) - user.EnrollmentYear.Value + 1, 1, 4);
+        var (level, isGraduated, graduationYear) = CourseHub.Domain.Helpers.AcademicLevelHelper.Describe(user.EnrollmentYear, now);
         var spec = specialization is null ? null : new SpecializationSummary(specialization.Id, specialization.Name, specialization.Code);
         var displayRole = role == Domain.Constants.Roles.CohortAdmin ? Domain.Constants.Roles.Admin : role;
         var scope = role == Domain.Constants.Roles.CohortAdmin ? "Cohort" : role == Domain.Constants.Roles.Admin ? "System" : null;
-        return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole, user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadCount, user.PasswordHash is not null, isGoogleAccount);
+        return new UserDto(user.Id, user.FullName, user.Email ?? string.Empty, displayRole, user.StudentCode, user.EnrollmentYear, level, spec, scope, uploadCount, user.PasswordHash is not null, isGoogleAccount,
+            isGraduated || role == Domain.Constants.Roles.Graduated,
+            isGraduated ? graduationYear : (role == Domain.Constants.Roles.Graduated && user.EnrollmentYear.HasValue ? (short)(user.EnrollmentYear.Value + CourseHub.Domain.Helpers.AcademicLevelHelper.MaxLevel) : null));
     }
 
     private static IReadOnlyDictionary<string, string[]> Details(IEnumerable<FluentValidation.Results.ValidationFailure> failures) =>

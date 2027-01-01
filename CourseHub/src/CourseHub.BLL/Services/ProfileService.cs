@@ -5,6 +5,7 @@ using CourseHub.BLL.DTOs.Resources;
 using CourseHub.BLL.Results;
 using CourseHub.Domain.Constants;
 using CourseHub.Domain.Entities;
+using CourseHub.Domain.Helpers;
 using Microsoft.AspNetCore.Identity;
 
 namespace CourseHub.BLL.Services;
@@ -18,9 +19,8 @@ public sealed class ProfileService(UserManager<ApplicationUser> users, IUnitOfWo
 
         var profile = await work.Users.GetWithSpecializationAsync(userId, ct) ?? user;
         var resources = await work.Resources.ListByUploaderWithDetailsAsync(userId, ct);
-        int? level = profile.EnrollmentYear is null
-            ? null
-            : Math.Clamp((timeProvider.GetUtcNow().Month >= 9 ? timeProvider.GetUtcNow().Year : timeProvider.GetUtcNow().Year - 1) - profile.EnrollmentYear.Value + 1, 1, 4);
+        var (level, isGraduated, graduationYear) = AcademicLevelHelper.Describe(profile.EnrollmentYear, timeProvider.GetUtcNow());
+        var isGraduatedRole = await users.IsInRoleAsync(profile, Roles.Graduated);
         var specialization = profile.Specialization is null
             ? null
             : new SpecializationSummary(profile.Specialization.Id, profile.Specialization.Name, profile.Specialization.Code);
@@ -36,7 +36,9 @@ public sealed class ProfileService(UserManager<ApplicationUser> users, IUnitOfWo
             resource.ApprovedBy is null ? null : new ResourceUploaderDto(resource.ApprovedBy.Id, resource.ApprovedBy.FullName, adminBadges.GetValueOrDefault(resource.ApprovedBy.Id)), resource.IsWebOnly)).ToArray();
 
         return new PublicProfileDto(profile.Id, profile.FullName, profile.Email ?? string.Empty, profile.StudentCode,
-            profile.EnrollmentYear, level, specialization, files.Length, files, adminBadge);
+            profile.EnrollmentYear, level, specialization, files.Length, files, adminBadge,
+            isGraduated || isGraduatedRole,
+            isGraduated ? graduationYear : (isGraduatedRole && profile.EnrollmentYear.HasValue ? (short)(profile.EnrollmentYear.Value + AcademicLevelHelper.MaxLevel) : null));
     }
 
     public async Task<Result<UploadQuotaDto>> GetUploadQuotaAsync(string userId, CancellationToken ct)

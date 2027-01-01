@@ -20,6 +20,7 @@ public static class DependencyInjection
         services.AddScoped<ISpecializationService, SpecializationService>();
         services.AddScoped<ISubjectService, SubjectService>();
         services.AddScoped<IResourceService, ResourceService>();
+        services.AddScoped<IFileTypeService, FileTypeService>();
         services.AddSingleton(TimeProvider.System);
         return services;
     }
