@@ -66,26 +66,33 @@ public sealed class DbSeeder(
 
     private async Task SeedBuiltInFileTypesAsync(CancellationToken ct)
     {
-        var existingCodes = await db.FileTypes
-            .AsNoTracking()
-            .Select(x => x.Code)
-            .ToListAsync(ct);
-        var existing = new HashSet<string>(existingCodes, StringComparer.OrdinalIgnoreCase);
-        var added = false;
-        foreach (var (code, label, sortOrder) in BuiltInFileTypes.All)
+        try
         {
-            if (existing.Contains(code)) continue;
-            db.FileTypes.Add(new FileType
+            var existingCodes = await db.FileTypes
+                .AsNoTracking()
+                .Select(x => x.Code)
+                .ToListAsync(ct);
+            var existing = new HashSet<string>(existingCodes, StringComparer.OrdinalIgnoreCase);
+            var added = false;
+            foreach (var (code, label, sortOrder) in BuiltInFileTypes.All)
             {
-                Code = code,
-                Label = label,
-                SortOrder = sortOrder,
-                IsActive = true,
-                IsBuiltIn = true,
-                IsAdminOnly = false
-            });
-            added = true;
+                if (existing.Contains(code)) continue;
+                db.FileTypes.Add(new FileType
+                {
+                    Code = code,
+                    Label = label,
+                    SortOrder = sortOrder,
+                    IsActive = true,
+                    IsBuiltIn = true,
+                    IsAdminOnly = false
+                });
+                added = true;
+            }
+            if (added) await db.SaveChangesAsync(ct);
         }
-        if (added) await db.SaveChangesAsync(ct);
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Could not seed built-in file types. Ensure the FileTypes EF Core migration has been applied.");
+        }
     }
 }
