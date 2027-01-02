@@ -93,8 +93,28 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
         var code = category?.Trim() ?? string.Empty;
         if (string.IsNullOrWhiteSpace(code))
             return (Error.Validation(new Dictionary<string, string[]> { ["category"] = ["Category is required."] }), code);
-        var fileType = await db.FileTypes.AsNoTracking().FirstOrDefaultAsync(x => x.Code == code, ct);
-        if (fileType is null || !fileType.IsActive)
+
+        FileType? fileType = null;
+        var lookupFailed = false;
+        try
+        {
+            fileType = await db.FileTypes.AsNoTracking().FirstOrDefaultAsync(x => x.Code == code, ct);
+        }
+        catch (Exception ex)
+        {
+            lookupFailed = true;
+            logger.LogWarning(ex, "Could not query FileTypes table; falling back to built-in file types.");
+        }
+
+        if (lookupFailed || fileType is null)
+        {
+            var builtIn = BuiltInFileTypes.All.FirstOrDefault(x => string.Equals(x.Code, code, StringComparison.OrdinalIgnoreCase));
+            if (builtIn.Code is null)
+                return (Error.Validation(new Dictionary<string, string[]> { ["category"] = ["Category is invalid."] }), code);
+            return (null, builtIn.Code);
+        }
+
+        if (!fileType.IsActive)
             return (Error.Validation(new Dictionary<string, string[]> { ["category"] = ["Category is invalid."] }), code);
         if (fileType.IsAdminOnly && !user.IsAdmin)
             return (Error.Validation(new Dictionary<string, string[]> { ["category"] = ["Only super administrators can use this file type."] }), code);
