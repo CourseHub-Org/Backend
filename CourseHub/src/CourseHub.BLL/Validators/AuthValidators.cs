@@ -1,7 +1,6 @@
 using FluentValidation;
 using CourseHub.BLL.DTOs.Auth;
 using CourseHub.Domain.Constants;
-using CourseHub.Domain.Helpers;
 
 namespace CourseHub.BLL.Validators;
 
@@ -22,14 +21,9 @@ public sealed class RegisterRequestValidator : AbstractValidator<RegisterRequest
             .WithMessage("The first two student code digits must match the last two digits of the enrollment year.");
         RuleFor(x => x.EnrollmentYear).InclusiveBetween((short)2015, (short)timeProvider.GetUtcNow().Year);
         RuleFor(x => x.SpecializationId)
-            .Must((request, specializationId) => GetCurrentLevel(request.EnrollmentYear, timeProvider.GetUtcNow().UtcDateTime) <= 2
-                ? specializationId is null
-                : specializationId is > 0)
-            .WithMessage("Students in years 1 and 2 must not select a specialization. A specialization is required in years 3 and 4.");
+            .Must(specializationId => specializationId is > 0)
+            .WithMessage("Choose the specialization available for your academic year.");
     }
-
-    private static int GetCurrentLevel(short enrollmentYear, DateTime utcNow) =>
-        AcademicLevelHelper.GetLevel(enrollmentYear, utcNow);
 
     private static bool BeNameWithLettersAndDigits(string? name) =>
         !string.IsNullOrWhiteSpace(name) && System.Text.RegularExpressions.Regex.IsMatch(

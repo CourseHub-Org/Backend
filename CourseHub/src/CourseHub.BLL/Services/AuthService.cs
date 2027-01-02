@@ -63,14 +63,16 @@ public sealed class AuthService(
         if (pendingForCode)
             return Error.Conflict(ErrorCodes.StudentCodeTaken, "A registration with this student code is already awaiting email verification.");
         Specialization? specialization = null;
-        if (GetCurrentLevel(request.EnrollmentYear) >= 3)
+        if (request.SpecializationId is not null)
         {
-            if (request.SpecializationId is null)
-                return Error.Validation(new Dictionary<string, string[]> { ["specializationId"] = ["Choose a specialization for years 3 and 4."] });
             specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId.Value, ct);
-            if (specialization is null || !specialization.IsActive || string.Equals(specialization.Code, "GEN", StringComparison.OrdinalIgnoreCase))
-                return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for years 3 and 4.");
+            var level = GetCurrentLevel(request.EnrollmentYear);
+            var isGeneral = string.Equals(specialization?.Code, "GEN", StringComparison.OrdinalIgnoreCase);
+            if (specialization is null || !specialization.IsActive || (level >= 4 && isGeneral) || (level <= 2 && !isGeneral))
+                return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for your academic year.");
         }
+        if (specialization is null)
+            return Error.Validation(new Dictionary<string, string[]> { ["specializationId"] = ["Choose the specialization available for your academic year."] });
 
         var now = timeProvider.GetUtcNow().UtcDateTime;
         var pending = await unitOfWork.PendingRegistrations.FindByEmailAsync(email, ct);
@@ -438,14 +440,16 @@ public sealed class AuthService(
         if (await unitOfWork.Users.StudentCodeExistsAsync(request.StudentCode, ct))
             return Error.Conflict(ErrorCodes.StudentCodeTaken, "A student with this code already exists.");
         Specialization? specialization = null;
-        if (GetCurrentLevel(request.EnrollmentYear) >= 3)
+        if (request.SpecializationId is not null)
         {
-            if (request.SpecializationId is null)
-                return Error.Validation(new Dictionary<string, string[]> { ["specializationId"] = ["Choose a specialization for years 3 and 4."] });
             specialization = await unitOfWork.Specializations.GetByIdAsync(request.SpecializationId.Value, ct);
-            if (specialization is null || !specialization.IsActive || string.Equals(specialization.Code, "GEN", StringComparison.OrdinalIgnoreCase))
-                return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for years 3 and 4.");
+            var level = GetCurrentLevel(request.EnrollmentYear);
+            var isGeneral = string.Equals(specialization?.Code, "GEN", StringComparison.OrdinalIgnoreCase);
+            if (specialization is null || !specialization.IsActive || (level >= 4 && isGeneral) || (level <= 2 && !isGeneral))
+                return Error.NotFound(ErrorCodes.SpecializationNotFound, "Choose an active specialization available for your academic year.");
         }
+        if (specialization is null)
+            return Error.Validation(new Dictionary<string, string[]> { ["specializationId"] = ["Choose the specialization available for your academic year."] });
 
         var user = new ApplicationUser
         {
