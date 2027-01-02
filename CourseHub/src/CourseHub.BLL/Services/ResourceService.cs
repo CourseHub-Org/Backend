@@ -394,14 +394,44 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         }
         else
         {
-            var fileType = await work.FileTypes.FindByCodeAsync(code, ct);
             var isUnchanged = existingCategory is not null && string.Equals(existingCategory, code, StringComparison.OrdinalIgnoreCase);
-            if (fileType is null || (!fileType.IsActive && !isUnchanged))
-                errors["category"] = ["Category is invalid."];
-            else if (fileType.IsAdminOnly && !currentUser.IsAdmin && !isUnchanged)
-                errors["category"] = ["Only super administrators can use this file type."];
+            FileType? fileType = null;
+            var lookupFailed = false;
+            try
+            {
+                fileType = await work.FileTypes.FindByCodeAsync(code, ct);
+            }
+            catch (Exception ex)
+            {
+                lookupFailed = true;
+                logger.LogWarning(ex, "Could not query FileTypes table; falling back to built-in file types.");
+            }
+
+            if (lookupFailed)
+            {
+                var builtIn = BuiltInFileTypes.All.FirstOrDefault(x => string.Equals(x.Code, code, StringComparison.OrdinalIgnoreCase));
+                if (builtIn.Code is null && !isUnchanged)
+                    errors["category"] = ["Category is invalid."];
+                else if (builtIn.Code is not null)
+                    code = builtIn.Code;
+            }
+            else if (fileType is not null)
+            {
+                if (!fileType.IsActive && !isUnchanged)
+                    errors["category"] = ["Category is invalid."];
+                else if (fileType.IsAdminOnly && !currentUser.IsAdmin && !isUnchanged)
+                    errors["category"] = ["Only super administrators can use this file type."];
+                else
+                    code = fileType.Code;
+            }
             else
-                code = fileType.Code;
+            {
+                var builtIn = BuiltInFileTypes.All.FirstOrDefault(x => string.Equals(x.Code, code, StringComparison.OrdinalIgnoreCase));
+                if (builtIn.Code is not null)
+                    code = builtIn.Code;
+                else if (!isUnchanged)
+                    errors["category"] = ["Category is invalid."];
+            }
         }
         if (academicYear is short year && !IsValidAcademicYear(year)) errors["academicYear"] = [academicYearError];
         return (errors, code);
