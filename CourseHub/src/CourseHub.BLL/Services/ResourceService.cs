@@ -45,6 +45,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (!CanContribute()) return Error.Forbidden();
         var (errors, category) = await ValidateMetadataAsync(request.Title, request.Description, request.Category, request.AcademicYear,
             "Academic year is invalid.", null, ct);
+        ValidateUploadAcademicYear(errors, request.AcademicYear);
         if (!TryGetDriveUri(request.Url, out var url))
             errors["url"] = ["Enter a Google Drive link from drive.google.com."];
         if (errors.Count > 0) return Error.Validation(errors);
@@ -115,6 +116,7 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
         if (!CanContribute()) return Error.Forbidden();
         var (errors, category) = await ValidateMetadataAsync(request.Title, request.Description, request.Category, request.AcademicYear,
             "Enter a four-digit academic year between 2000 and next year.", null, ct);
+        ValidateUploadAcademicYear(errors, request.AcademicYear);
         if (request.Length <= 0) return new Error(ErrorCodes.FileRequired, "A non-empty PDF, HTML, or image file is required.", ErrorType.Validation);
         if (request.Length > Limits.MaxFileSizeBytes) return new Error(ErrorCodes.FileTooLarge, "The file exceeds the 3 MiB per-file limit.", ErrorType.PayloadTooLarge);
         var currentUploadBytes = await work.Resources.SumFileSizesByUploaderAsync(authorId!, ct);
@@ -468,6 +470,13 @@ public sealed class ResourceService(IUnitOfWork work, IFileStorage storage, ICur
     };
 
     private bool IsValidAcademicYear(short year) => year >= 2000 && year <= timeProvider.GetUtcNow().Year + 1;
+
+    private void ValidateUploadAcademicYear(Dictionary<string, string[]> errors, short? academicYear)
+    {
+        var latest = timeProvider.GetUtcNow().Year - 1;
+        if (academicYear is short year && (year < 2023 || year > latest))
+            errors["academicYear"] = [$"Academic year must be between 2023 and {latest}."];
+    }
 
     private async Task<IReadOnlyList<ResourceDto>> MapManyAsync(IReadOnlyCollection<Resource> resources, CancellationToken ct)
     {
