@@ -588,7 +588,8 @@ public sealed class AuthService(
     private async Task<AuthSession> CreateRefreshedSessionAsync(ApplicationUser user, string refreshToken, DateTime refreshExpiry, bool isPersistent, CancellationToken ct)
     {
         var role = (await users.GetRolesAsync(user)).FirstOrDefault() ?? Domain.Constants.Roles.Student;
-        var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
+        var access = tokens.CreateAccessToken(user, role, out var accessExpiry,
+            isPersistent ? TimeSpan.FromDays(jwt.Value.RememberMeAccessTokenDays) : null);
         var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
         var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
         return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, refreshToken, refreshExpiry, isPersistent, uploadCount);
@@ -624,7 +625,8 @@ public sealed class AuthService(
         var refreshDays = isPersistent ? jwt.Value.RememberMeRefreshTokenDays : jwt.Value.RefreshTokenDays;
         var refreshExpiry = timeProvider.GetUtcNow().AddDays(refreshDays).UtcDateTime;
         await StoreRefreshAsync(user, pair.Raw, pair.Hash, refreshExpiry, isPersistent, ct);
-        var access = tokens.CreateAccessToken(user, role, out var accessExpiry);
+        var access = tokens.CreateAccessToken(user, role, out var accessExpiry,
+            isPersistent ? TimeSpan.FromDays(jwt.Value.RememberMeAccessTokenDays) : null);
         var profile = await unitOfWork.Users.GetWithSpecializationAsync(user.Id, ct);
         var uploadCount = await unitOfWork.Users.CountUploadedResourcesAsync(user.Id, ct);
         return await SessionAsync(user, role, profile?.Specialization, access, accessExpiry, pair.Raw, refreshExpiry, isPersistent, uploadCount);

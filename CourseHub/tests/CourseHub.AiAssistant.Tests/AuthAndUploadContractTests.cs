@@ -2,10 +2,13 @@ using System.Reflection;
 using CourseHub.BLL.Abstractions;
 using CourseHub.Controllers;
 using CourseHub.DAL;
+using CourseHub.Domain.Entities;
 using CourseHub.Domain.Constants;
 using CourseHub.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using CourseHub.BLL.Options;
 using Xunit;
 
 namespace CourseHub.AiAssistant.Tests;
@@ -44,6 +47,20 @@ public sealed class AuthAndUploadContractTests
         Assert.False(request.RememberMe);
         var remembered = new CourseHub.BLL.DTOs.Auth.LoginRequest("student@gmail.com", "Pass1234", RememberMe: true);
         Assert.True(remembered.RememberMe);
+    }
+
+    [Fact]
+    public void RememberedAccessToken_UsesTheRequestedThirtyDayLifetime()
+    {
+        var tokenService = new JwtTokenService(
+            Options.Create(new JwtOptions { Key = new string('k', 32), AccessTokenMinutes = 120 }),
+            TimeProvider.System);
+        var user = new ApplicationUser { Id = "student-1", FullName = "Student" };
+        var before = DateTime.UtcNow;
+
+        tokenService.CreateAccessToken(user, Roles.Student, out var expiresAtUtc, TimeSpan.FromDays(30));
+
+        Assert.InRange((expiresAtUtc - before).TotalDays, 29.99, 30.01);
     }
 
     [Fact]
