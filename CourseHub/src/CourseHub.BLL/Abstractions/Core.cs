@@ -29,7 +29,7 @@ public interface IFileStorage
 
 public interface ITokenService
 {
-    string CreateAccessToken(ApplicationUser user, string role, out DateTime expiresAtUtc);
+    string CreateAccessToken(ApplicationUser user, string role, out DateTime expiresAtUtc, TimeSpan? lifetime = null);
     (string Raw, string Hash) CreateRefreshToken();
     string Hash(string raw);
 }

@@ -26,7 +26,7 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
     public async Task<IActionResult> VerifyRegistrationEmail(RegistrationEmailCodeRequest request, CancellationToken ct) =>
         Handle(await auth.VerifyRegistrationEmailAsync(request, HttpContext.Connection.RemoteIpAddress?.ToString(), ct), session =>
         {
-            WriteCookie(session.RefreshToken, session.RefreshExpiresAtUtc);
+            WriteCookie(session);
             return Envelope(session.Response);
         });
 
@@ -48,7 +48,7 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
         var result = await auth.LoginAsync(request, HttpContext.Connection.RemoteIpAddress?.ToString(), ct);
         return Handle(result, session =>
         {
-            WriteCookie(session.RefreshToken, session.RefreshExpiresAtUtc);
+            WriteCookie(session);
             return Envelope(session.Response);
         });
     }
@@ -65,8 +65,9 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
             if (outcome.RegistrationRequired)
                 return Envelope(new { registrationRequired = true, email = outcome.Email, fullName = outcome.FullName });
 
-            WriteCookie(outcome.Session!.RefreshToken, outcome.Session.RefreshExpiresAtUtc);
-            return Envelope(outcome.Session.Response);
+            var session = outcome.Session!;
+            WriteCookie(session);
+            return Envelope(session.Response);
         });
     }
 
@@ -82,7 +83,7 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
             HttpContext.Connection.RemoteIpAddress?.ToString(), ct, request.RememberMe);
         return Handle(result, session =>
         {
-            WriteCookie(session.RefreshToken, session.RefreshExpiresAtUtc);
+            WriteCookie(session);
             return Envelope(session.Response);
         });
     }
@@ -93,7 +94,7 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
         var result = await auth.RefreshAsync(Request.Cookies[CookieName], ct);
         return Handle(result, session =>
         {
-            WriteCookie(session.RefreshToken, session.RefreshExpiresAtUtc);
+            WriteCookie(session);
             return Envelope(session.Response);
         });
     }
@@ -102,7 +103,10 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
     public async Task<IActionResult> Logout(CancellationToken ct)
     {
         var result = await auth.LogoutAsync(currentUser.UserId!, Request.Cookies[CookieName], ct);
-        Response.Cookies.Delete(CookieName, new CookieOptions { Path = "/api/auth", SameSite = _sameSite, Secure = !environment.IsDevelopment() || Request.IsHttps, HttpOnly = true });
+        var secure = !environment.IsDevelopment() || Request.IsHttps;
+        var cookieOptions = new CookieOptions { Path = "/api/auth", SameSite = _sameSite, Secure = secure, HttpOnly = true };
+        if (secure && _sameSite == SameSiteMode.None) cookieOptions.Extensions.Add("Partitioned");
+        Response.Cookies.Delete(CookieName, cookieOptions);
         return Handle(result);
     }
 
@@ -146,15 +150,25 @@ public sealed class AuthController(IAuthService auth, ICurrentUser currentUser, 
     private IActionResult InvalidGoogleToken() => StatusCode(StatusCodes.Status401Unauthorized,
         new ApiResponse<object>(false, null, new ApiError("google_token_invalid", "Google sign-in could not be verified."), HttpContext.TraceIdentifier));
 
-    private void WriteCookie(string token, DateTime expires) => Response.Cookies.Append(CookieName, token, new CookieOptions
+    private void WriteCookie(AuthSession session)
     {
-        HttpOnly = true,
-        Secure = !environment.IsDevelopment() || Request.IsHttps,
-        SameSite = _sameSite,
-        Path = "/api/auth",
-        Expires = new DateTimeOffset(DateTime.SpecifyKind(expires, DateTimeKind.Utc)),
-        IsEssential = true
-    });
+        var secure = !environment.IsDevelopment() || Request.IsHttps;
+        var options = new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = secure,
+            SameSite = _sameSite,
+            Path = "/api/auth",
+            Expires = session.IsPersistent
+                ? new DateTimeOffset(DateTime.SpecifyKind(session.RefreshExpiresAtUtc, DateTimeKind.Utc))
+                : null,
+            IsEssential = true
+        };
+        // The frontend and API use different sites. CHIPS lets browsers that
+        // block unpartitioned third-party cookies keep this cookie for CourseHub.
+        if (secure && _sameSite == SameSiteMode.None) options.Extensions.Add("Partitioned");
+        Response.Cookies.Append(CookieName, session.RefreshToken, options);
+    }
 }
 
 

@@ -13,10 +13,10 @@ namespace CourseHub.Services;
 
 public sealed class JwtTokenService(IOptions<JwtOptions> options, TimeProvider timeProvider) : ITokenService
 {
-    public string CreateAccessToken(ApplicationUser user, string role, out DateTime expiresAtUtc)
+    public string CreateAccessToken(ApplicationUser user, string role, out DateTime expiresAtUtc, TimeSpan? lifetime = null)
     {
         var now = timeProvider.GetUtcNow().UtcDateTime;
-        expiresAtUtc = now.AddMinutes(options.Value.AccessTokenMinutes);
+        expiresAtUtc = now.Add(lifetime ?? TimeSpan.FromMinutes(options.Value.AccessTokenMinutes));
         var claims = new[]
         {
             new Claim(JwtRegisteredClaimNames.Sub, user.Id),
