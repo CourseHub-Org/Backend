@@ -124,6 +124,7 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
     public async Task<Result<ChangeReceipt>> UploadAsync(ResourceUpload input, CancellationToken ct)
     {
         if (await ValidateAsync(input.Title, input.SubjectId, ct) is { } error) return error;
+        if (ValidateUploadYear(input.AcademicYear) is { } yearError) return yearError;
         var (catError, categoryCode) = await ValidateCategoryAsync(input.Category, ct);
         if (catError is not null) return catError;
         var ext = Path.GetExtension(input.FileName);
@@ -156,6 +157,7 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
     public async Task<Result<ChangeReceipt>> DriveAsync(DriveLinkUpload input, CancellationToken ct)
     {
         if (await ValidateAsync(input.Title, input.SubjectId, ct) is { } error) return error;
+        if (ValidateUploadYear(input.AcademicYear) is { } yearError) return yearError;
         var (catError, categoryCode) = await ValidateCategoryAsync(input.Category, ct);
         if (catError is not null) return catError;
         if (input.Description?.Length > 1000 ||
@@ -181,6 +183,14 @@ public sealed class ResourceChangeQueue(AppDbContext db, IFileStorage storage, I
         await notifications.NotifyReviewersAsync(row.SubjectId, user.UserId, NotificationKind.ResourceRequest,
             "\u0637\u0644\u0628 \u0645\u0631\u0627\u062c\u0639\u0629 \u062c\u062f\u064a\u062f", $"\u0641\u064a \u0637\u0644\u0628 \u0646\u0634\u0631 \u0631\u0627\u0628\u0637 \u062c\u062f\u064a\u062f: {row.Title}", "#admin/changes", ct);
         return new ChangeReceipt(row.Id, row.Status.ToString());
+    }
+
+    private static Error? ValidateUploadYear(short? academicYear)
+    {
+        var latest = DateTime.UtcNow.Year - 1;
+        return academicYear is short year && (year < 2023 || year > latest)
+            ? Error.Validation(new Dictionary<string, string[]> { ["academicYear"] = [$"Academic year must be between 2023 and {latest}."] })
+            : null;
     }
 
     public async Task<Result<ChangeReceipt>> ReplaceFileAsync(int id, Stream content, string fileName, string contentType, long length, CancellationToken ct)
